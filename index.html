@@ -104,7 +104,7 @@ const C=window.CFG||{};
 const AI=/^https:\/\//.test(C.url||'')&&C.key&&!/PASTE/.test(C.key)?{url:C.url.replace(/\/$/,'')+'/functions/v1/reco-ai',anon:C.key}:{url:'',anon:''}; // taken from config.js
 async function aiCall(body){
  if(!AI.url)throw new Error('AI is not connected yet. Add your Supabase URL and anon key in config.js and deploy the reco-ai Edge Function.');
- body.pin=$('pin').value;
+ body.pin=$('pin').value.trim();
  const r=await fetch(AI.url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+AI.anon,'apikey':AI.anon},body:JSON.stringify(body)});
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'AI request failed ('+r.status+')');return j}
 async function aiExtract(file){
@@ -169,26 +169,30 @@ function parsePdfPages(pages){
     const nn=no&&l.it.find(i=>/^no\.?$/i.test(i.s)&&i.x>=no.x);
     H={d:d.x1,c:c.x1,b:b?b.x1:null,p:par?par.x:0,t:typ?typ.x:0,v:no?(nn?nn.x1:no.x1):d.x-60};continue}
    if(!H)continue;
-   const di=l.it.find(i=>DT.test(i.s));if(!di)continue;
+   const di=l.it.find(i=>DT.test(i.s));
+   const text=txt(l).toLowerCase(),isOb=/opening\s*balance/.test(text),isCb=/closing\s*balance/.test(text);
+   if(!di&&!isOb&&!isCb)continue;
    let db=0,cr=0;
    l.it.filter(i=>i!==di&&AMT.test(i.s)).forEach(a=>{
     const dist=[['d',Math.abs(a.x1-H.d)],['c',Math.abs(a.x1-H.c)],['b',H.b==null?1e9:Math.abs(a.x1-H.b)]].sort((x,y)=>x[1]-y[1])[0][0];
     const v=toNum(a.s);if(dist==='d')db+=v;else if(dist==='c')cr+=v});
+   if(isOb){meta.ob=db-cr;continue}
+   if(isCb){meta.cb=db-cr;continue}
+   if(!di)continue;
    const other=l.it.filter(i=>i!==di&&!AMT.test(i.s));
-   const text=txt(l).toLowerCase();
-   if(/opening\s*balance/.test(text)){meta.ob=db-cr;continue}
-   if(/closing\s*balance/.test(text)){meta.cb=db-cr;continue}
    const date=toDate(di.s);if(!date||(db===0&&cr===0))continue;
    rows.push({date,vch:other.filter(i=>Math.abs(i.x1-H.v)<=15).map(i=>i.s).join(' '),
     narr:other.filter(i=>i.x>=H.p-14&&i.x<H.t-3).map(i=>i.s).join(' '),db,cr,row:++rn})}});
  if(rows.length){const ds=rows.map(x=>x.date).sort((x,y)=>x-y);meta.from=ds[0];meta.to=ds[ds.length-1]}
  return {rows,meta}}
+function splitTok(it){const s=it.str,w=it.x1-it.x,out=[],re=/\S+/g;let m;
+ while((m=re.exec(s)))out.push({s:m[0],x:it.x+w*m.index/s.length,x1:it.x+w*(m.index+m[0].length)/s.length,y:it.y});return out}
 async function readPdf(file){
  if(!window.pdfjsLib)throw new Error('PDF reader did not load. Check your internet connection and reload.');
  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
  const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise,pages=[];
  for(let n=1;n<=doc.numPages;n++){const tc=await(await doc.getPage(n)).getTextContent();
-  pages.push(tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],x1:i.transform[4]+i.width,y:-i.transform[5]})))}
+  pages.push(tc.items.filter(i=>i.str&&i.str.trim()).flatMap(i=>splitTok({str:i.str,x:i.transform[4],x1:i.transform[4]+i.width,y:-i.transform[5]})))}
  const r=parsePdfPages(pages);
  if(!r.rows.length)throw new Error('No ledger table found in this PDF. If it is a scanned PDF, OCR is needed (a later phase).');
  return r}
