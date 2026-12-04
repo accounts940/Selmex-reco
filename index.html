@@ -24,7 +24,12 @@ h2{font-size:16px;margin:0 0 12px;color:var(--navy)}
 .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 label{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
 input,select{width:100%;padding:9px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);font:inherit}
-.drop{border:2px dashed var(--line);border-radius:6px;padding:16px;text-align:center}
+.drop{border:2px dashed var(--line);border-radius:6px;padding:18px 16px;text-align:center;cursor:pointer;transition:background .15s,border-color .15s;outline:none}
+.drop:hover,.drop:focus,.drop.active{border-color:var(--navy);background:rgba(120,140,190,.08)}
+.drop.over{border-style:solid;border-color:var(--ok);background:rgba(60,180,120,.12)}
+.drop input[type=file]{display:none}
+.drop .hint{font-size:13px;color:var(--mute);margin:2px 0 4px}
+.drop .hint u{text-decoration:underline}
 .drop b{display:block;color:var(--navy);margin-bottom:6px}
 @media(prefers-color-scheme:dark){.drop b{color:#cfd9ee}}
 .fname{font-size:13px;color:var(--ok);margin-top:8px;min-height:18px;text-align:left}
@@ -77,10 +82,10 @@ td.n,th.n{text-align:right}
 <section class="card">
  <h2>2. Upload both ledgers (Excel, CSV, PDF or photo)</h2>
  <div class="row">
-  <div class="drop"><b>SELMEX ledger</b><input type="file" id="f1" accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"><div class="fname" id="n1"></div></div>
-  <div class="drop"><b>Party ledger</b><input type="file" id="f2" accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"><div class="fname" id="n2"></div></div>
+  <div class="drop" id="d1" tabindex="0"><b>SELMEX ledger</b><div class="hint">Drag &amp; drop here, <u>click to browse</u>,<br>or press <b style="display:inline;margin:0">Ctrl+V</b> to paste a copied file / screenshot</div><input type="file" id="f1" accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"><div class="fname" id="n1"></div></div>
+  <div class="drop" id="d2" tabindex="0"><b>Party ledger</b><div class="hint">Drag &amp; drop here, <u>click to browse</u>,<br>or press <b style="display:inline;margin:0">Ctrl+V</b> to paste a copied file / screenshot</div><input type="file" id="f2" accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"><div class="fname" id="n2"></div></div>
  </div>
- <p class="note">As soon as a file is chosen, the party name, period, opening and closing balance and entry count are read from it. Columns are found automatically: date, voucher no., narration, debit, credit. The party's ledger is read from their side, so their credit is our debit.</p>
+ <p class="note">As soon as a file is added (dragged, pasted or chosen), the party name, period, opening and closing balance and entry count are read from it. Columns are found automatically: date, voucher no., narration, debit, credit. The party's ledger is read from their side, so their credit is our debit.</p>
  <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="go" id="run">Reconcile</button><button class="alt" id="demo">Try with sample data</button></div>
  <div class="msg" id="msg" role="alert"></div>
 </section>
@@ -115,11 +120,49 @@ async function aiExtract(file){
 const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
 let files={1:null,2:null},rows=[],summary=null,filter='all';
 const parsed={1:null,2:null};
-['1','2'].forEach(k=>$('f'+k).addEventListener('change',async e=>{
- files[k]=e.target.files[0]||null;parsed[k]=null;$('n'+k).innerHTML='';$('msg').textContent='';
- if(!files[k])return;
- $('n'+k).textContent='Reading '+files[k].name+'…';
- try{parsed[k]=await readLedger(files[k]);applyMeta()}catch(err){$('n'+k).textContent='';$('msg').textContent=files[k].name+': '+err.message}}));
+async function setFile(k,f){
+ files[k]=f||null;parsed[k]=null;$('n'+k).innerHTML='';$('msg').textContent='';
+ if(!f)return;
+ if(!/\.(xlsx|xls|csv|pdf|png|jpe?g)$/i.test(f.name)){files[k]=null;$('msg').style.color='';$('msg').textContent=f.name+': unsupported file. Use Excel, CSV, PDF, PNG or JPG.';return}
+ $('n'+k).textContent='Reading '+f.name+'…';
+ try{parsed[k]=await readLedger(f);applyMeta()}catch(err){$('n'+k).textContent='';$('msg').textContent=f.name+': '+err.message}}
+// give pasted/dropped files a proper name + extension
+function fixName(f,k){
+ if(/\.(xlsx|xls|csv|pdf|png|jpe?g)$/i.test(f.name))return f;
+ const ext={'application/pdf':'pdf','image/png':'png','image/jpeg':'jpg','text/csv':'csv','application/vnd.ms-excel':'xls','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'xlsx'}[f.type];
+ if(!ext)return f;
+ return new File([f],'pasted-ledger-'+k+'.'+ext,{type:f.type})}
+let lastZone='1';
+['1','2'].forEach(k=>{
+ const z=$('d'+k),inp=$('f'+k);
+ inp.addEventListener('click',e=>e.stopPropagation());
+ inp.addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';setFile(k,f?fixName(f,k):null)});
+ z.addEventListener('click',()=>{lastZone=k;inp.click()});
+ z.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();lastZone=k;inp.click()}});
+ z.addEventListener('focus',()=>{lastZone=k});
+ z.addEventListener('mouseenter',()=>{lastZone=k});
+ ['dragenter','dragover'].forEach(ev=>z.addEventListener(ev,e=>{e.preventDefault();z.classList.add('over')}));
+ ['dragleave','dragend'].forEach(ev=>z.addEventListener(ev,()=>z.classList.remove('over')));
+ z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');lastZone=k;
+  const fl=[...(e.dataTransfer.files||[])];if(!fl.length)return;
+  setFile(k,fixName(fl[0],k));
+  // two files dropped at once -> second one goes to the other box
+  if(fl[1])setFile(k==='1'?'2':'1',fixName(fl[1],k==='1'?'2':'1'))})});
+// stop the browser opening files dropped outside the boxes
+['dragover','drop'].forEach(ev=>window.addEventListener(ev,e=>{if(!e.target.closest||!e.target.closest('.drop'))e.preventDefault()}));
+// Ctrl+V anywhere on the page
+document.addEventListener('paste',e=>{
+ const t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)&&t.type!=='file')return;
+ const items=[...(e.clipboardData?.files||[])];
+ if(!items.length)return;
+ e.preventDefault();
+ // target: box under mouse/focus; if it is already filled and the other is empty, use the empty one
+ let k=lastZone;
+ if(files[k]&&!files[k==='1'?'2':'1'])k=k==='1'?'2':'1';
+ const o=k==='1'?'2':'1';
+ setFile(k,fixName(items[0],k));
+ if(items[1])setFile(o,fixName(items[1],o));
+ const z=$('d'+k);z.classList.add('active');setTimeout(()=>z.classList.remove('active'),700)});
 let swapNote='';
 function applyMeta(){
  const isS=P=>!!P.meta.isSelmex||/selmex/i.test(P.meta.owner||'');
