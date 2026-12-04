@@ -94,11 +94,16 @@ td.n,th.n{text-align:right}
  <div class="head"><div><h2 id="rtitle" style="margin:0"></h2><div class="note" id="rsub"></div></div><span class="badge" id="rbadge"></span></div>
  <div class="stats" id="stats"></div>
  <div class="diff" id="diff"></div>
+
+ <div class="head" style="margin-top:6px"><div><h2 id="ptitle" style="margin:0">Payment status</h2><div class="note" id="pnote"></div></div></div>
+ <div class="stats" id="pstats"></div>
+ <div class="chips" id="pchips"></div>
+ <div class="tw" style="margin-bottom:18px"><table><thead><tr><th>Invoice</th><th>Invoice date</th><th class="n">Amount</th><th class="n">Paid</th><th class="n">Pending</th><th>Payment date(s)</th><th>Days</th><th>Status</th></tr></thead><tbody id="ptb"></tbody></table></div>
  <div class="head" style="margin:0 0 10px"><button class="alt" id="aibtn">AI summary</button></div>
  <div class="diff" id="aisum" style="display:none;border-left-color:var(--navy);white-space:pre-wrap"></div>
  <div class="head"><h2 style="margin:0">Transaction comparison</h2><button class="alt" id="xl">Download Excel</button></div>
  <div class="chips" id="chips"></div>
- <div class="tw"><table><thead><tr><th>Voucher</th><th>Date (SELMEX)</th><th>Date (Party)</th><th class="n">SELMEX</th><th class="n">Party</th><th class="n">Difference</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div>
+ <div class="tw"><table><thead><tr><th>Voucher</th><th>Date (SELMEX)</th><th>Date (Party)</th><th>Date check</th><th class="n">SELMEX</th><th class="n">Party</th><th class="n">Difference</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div>
 </section>
 </main>
 <script>
@@ -273,6 +278,51 @@ function parse(a){
  const ds=out.map(x=>x.date).sort((x,y)=>x-y);meta.from=ds[0];meta.to=ds[ds.length-1];
  return {rows:out,meta}}
 
+
+// ---- date check text for each comparison row
+function dateCheck(r){
+ if(!r.sd||!r.pd)return '<span class="note">—</span>';
+ const n=Math.round((r.sd-r.pd)/864e5);
+ if(n===0)return '<span style="color:var(--ok);font-weight:600">✓ Same date</span>';
+ const a=Math.abs(n);
+ return '<span style="color:var(--warn);font-weight:600">✗ '+a+' day'+(a>1?'s':'')+' apart</span><div class="note" style="font-size:12px">'+(n<0?'SELMEX earlier':'Party earlier')+'</div>'}
+// ---- invoice-wise payment status (from SELMEX books, payments applied oldest invoice first)
+let payRows=[],payTot={bill:0,paid:0,pend:0,adv:0},pf='all';
+function buildPay(){
+ const ob=+$('ob1').value||0;
+ const ent=rows.filter(r=>r.sa!=null).map(r=>({vch:r.vch,date:r.sd,amt:r.sa}))
+  .sort((a,b)=>(a.date-b.date)||0);
+ const inv=[],pays=[];
+ if(ob>0.5)inv.push({vch:'Opening balance',date:null,amt:ob,paid:0,by:[]});
+ let adv=ob<-0.5?-ob:0;
+ ent.forEach(e=>{if(e.amt>0)inv.push({vch:e.vch,date:e.date,amt:e.amt,paid:0,by:[]});else if(e.amt<0)pays.push({vch:e.vch,date:e.date,amt:-e.amt})});
+ // opening advance is used first
+ for(const i of inv){if(adv<=0.5)break;const u=Math.min(adv,i.amt-i.paid);i.paid+=u;adv-=u;i.by.push({date:null,amt:u,vch:'opening advance'})}
+ for(const pay of pays){let left=pay.amt;
+  for(const i of inv){if(left<=0.5)break;const need=i.amt-i.paid;if(need<=0.5)continue;
+   const u=Math.min(left,need);i.paid+=u;left-=u;i.by.push({date:pay.date,amt:u,vch:pay.vch})}
+  adv+=left>0.5?left:0}
+ const today=new Date();
+ inv.forEach(i=>{i.pend=Math.max(0,i.amt-i.paid);
+  i.st=i.pend<0.5?'paid':i.paid>0.5?'part':'unpaid';
+  const last=i.by.filter(b=>b.date).map(b=>b.date).sort((a,b)=>b-a)[0];
+  i.days=i.date?(i.st==='paid'?(last?Math.round((last-i.date)/864e5):0):Math.max(0,Math.round((today-i.date)/864e5))):null});
+ payRows=inv;
+ payTot={bill:inv.reduce((t,i)=>t+i.amt,0),paid:inv.reduce((t,i)=>t+i.paid,0),pend:inv.reduce((t,i)=>t+i.pend,0),adv:adv>0.5?adv:0}}
+const pLab={paid:'Paid',part:'Part paid',unpaid:'Unpaid'},pCls={paid:'s-match',part:'s-date',unpaid:'s-amt'};
+function payDates(i){
+ const b=i.by.filter(x=>x.amt>0.5);if(!b.length)return '<span class="note">No payment yet</span>';
+ return b.map(x=>(x.date?fmtD(x.date):'Opening')+' – '+inr(x.amt)).join('<br>')}
+function drawPay(){
+ const cust=($('atype').value==='customer');
+ $('pnote').textContent='As per SELMEX books. '+(cust?'Receipts':'Payments')+' are applied to the oldest invoice first, because a ledger does not say which invoice a payment is for.';
+ $('pstats').innerHTML=[[cust?'Total billed':'Total purchases',inr(payTot.bill),''],[cust?'Received':'Paid',inr(payTot.paid),'var(--ok)'],['Payment left',inr(payTot.pend),payTot.pend>0.5?'var(--red)':'var(--ok)']]
+  .concat(payTot.adv>0.5?[['Advance / extra paid',inr(payTot.adv),'var(--warn)']]:[])
+  .map(x=>`<div class="stat"><span>${x[0]}</span><strong style="color:${x[2]}">${x[1]}</strong></div>`).join('');
+ const cnt=k=>payRows.filter(i=>k==='all'||i.st===k).length;
+ $('pchips').innerHTML=[['all','All'],['unpaid','Unpaid'],['part','Part paid'],['paid','Paid']].map(x=>`<button class="chip${pf===x[0]?' on':''}" data-p="${x[0]}">${x[1]} (${cnt(x[0])})</button>`).join('');
+ $('pchips').querySelectorAll('button').forEach(b=>b.onclick=()=>{pf=b.dataset.p;drawPay()});
+ $('ptb').innerHTML=payRows.filter(i=>pf==='all'||i.st===pf).map(i=>`<tr><td>${i.vch}</td><td>${fmtD(i.date)}</td><td class="n">${Math.round(i.amt).toLocaleString('en-IN')}</td><td class="n">${i.paid>0.5?Math.round(i.paid).toLocaleString('en-IN'):'—'}</td><td class="n"><b>${i.pend>0.5?Math.round(i.pend).toLocaleString('en-IN'):'—'}</b></td><td>${payDates(i)}</td><td>${i.days==null?'—':i.days+(i.st==='paid'?' to pay':' pending')}</td><td><span class="st ${pCls[i.st]}">${pLab[i.st]}</span></td></tr>`).join('')||'<tr><td colspan="8">Nothing in this filter.</td></tr>'}
 function reconcile(s,p,type,tol){
  // amount owed on each side, positive = increases the balance
  const sgn=type==='customer'?1:-1;
@@ -325,12 +375,12 @@ function show(party,type,per){
  const chips=[['all','All'],['match','Matched'],['amt','Amount mismatch'],['miss','Missing entries'],['date','Date mismatch']];
  $('chips').innerHTML=chips.map(x=>`<button class="chip${filter===x[0]?' on':''}" data-f="${x[0]}">${x[1]}</button>`).join('');
  $('chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
- draw();$('result').style.display='block';$('result').scrollIntoView({behavior:'smooth'})}
+ buildPay();pf='all';drawPay();draw();$('result').style.display='block';$('result').scrollIntoView({behavior:'smooth'})}
 const lab={match:'Match',amt:'Amount',date:'Date',miss:'Missing'};
 function draw(){
  document.querySelectorAll('#chips .chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
  $('tb').innerHTML=rows.filter(r=>filter==='all'||r.st===filter).map(r=>{const d=r.sa!=null&&r.pa!=null?r.sa-r.pa:null;
-  return `<tr><td title="${r.why}">${r.vch}</td><td>${fmtD(r.sd)}</td><td>${fmtD(r.pd)}</td><td class="n">${r.sa!=null?r.sa.toLocaleString('en-IN'):'—'}</td><td class="n">${r.pa!=null?r.pa.toLocaleString('en-IN'):'—'}</td><td class="n">${d!=null&&Math.abs(d)>=.5?d.toLocaleString('en-IN'):'—'}</td><td><span class="st s-${r.st}">${lab[r.st]}</span></td></tr>`}).join('')||'<tr><td colspan="7">No entries in this filter.</td></tr>'}
+  return `<tr><td title="${r.why}">${r.vch}</td><td>${fmtD(r.sd)}</td><td>${fmtD(r.pd)}</td><td>${dateCheck(r)}</td><td class="n">${r.sa!=null?r.sa.toLocaleString('en-IN'):'—'}</td><td class="n">${r.pa!=null?r.pa.toLocaleString('en-IN'):'—'}</td><td class="n">${d!=null&&Math.abs(d)>=.5?d.toLocaleString('en-IN'):'—'}</td><td><span class="st s-${r.st}">${lab[r.st]}</span></td></tr>`}).join('')||'<tr><td colspan="8">No entries in this filter.</td></tr>'}
 
 async function go(a,b){
  $('msg').textContent='';
@@ -361,8 +411,10 @@ $('xl').onclick=()=>{
  const m=summary,c=m.c;
  const sh=[['SELMEX INDUSTRIES PVT. LTD. – Ledger Reconciliation'],['Party',m.party],['Type',m.type],['Generated',new Date().toLocaleDateString('en-GB')],[],
   ['SELMEX balance',m.sb],['Party balance',m.pb],['Net difference (pending)',Math.abs(m.diff)],['Matched',c.match+c.date],['Amount mismatch',c.amt],['Missing in party books',c.mp],['Missing in SELMEX books',c.ms]];
- const det=[['Voucher','SELMEX date','Party date','SELMEX amount','Party amount','Difference','Status','Reason']].concat(rows.map(r=>[r.vch,fmtD(r.sd),fmtD(r.pd),r.sa,r.pa,r.sa!=null&&r.pa!=null?r.sa-r.pa:'',lab[r.st],r.why]));
+ const det=[['Voucher','SELMEX date','Party date','Date check','SELMEX amount','Party amount','Difference','Status','Reason']].concat(rows.map(r=>[r.vch,fmtD(r.sd),fmtD(r.pd),(r.sd&&r.pd)?(Math.round((r.sd-r.pd)/864e5)===0?'Same date':Math.abs(Math.round((r.sd-r.pd)/864e5))+' day(s) apart'):'',r.sa,r.pa,r.sa!=null&&r.pa!=null?r.sa-r.pa:'',lab[r.st],r.why]));
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sh),'Summary');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(det),'Comparison');
+  const pay=[['Invoice','Invoice date','Amount','Paid','Pending','Payment date(s)','Days','Status']].concat(payRows.map(i=>[i.vch,fmtD(i.date),Math.round(i.amt),Math.round(i.paid),Math.round(i.pend),i.by.filter(x=>x.amt>0.5).map(x=>(x.date?fmtD(x.date):'Opening')+' – '+Math.round(x.amt)).join('; '),i.days==null?'':i.days,pLab[i.st]]),[],['Total','',Math.round(payTot.bill),Math.round(payTot.paid),Math.round(payTot.pend)]);
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(pay),'Payment status');
  XLSX.writeFile(wb,'SELMEX-RECO-'+(m.party||'party').replace(/\W+/g,'_')+'.xlsx')};
 </script>
 </body>
