@@ -61,14 +61,14 @@ td.n,th.n{text-align:right}
 </style>
 </head>
 <body>
-<header><h1>SELMEX RECO – Smart Ledger Reconciliation</h1><p>SELMEX INDUSTRIES PVT. LTD.</p></header>
+<header><h1>SELMEX RECO – Smart Ledger Reconciliation</h1><p>SELMEX INDUSTRIES PVT. LTD. · page version 4</p></header>
 <main>
 <section class="card">
  <h2>1. Reconciliation details</h2>
  <div class="row">
   <div><label for="party">Party name</label><input id="party" placeholder="e.g. ABC Traders"></div>
   <div><label for="atype">Account type</label><select id="atype"><option value="customer">Customer</option><option value="supplier">Supplier</option></select></div>
-  <div><label for="pin">AI access code</label><input id="pin" type="password" autocomplete="off" placeholder="only for AI features"></div>
+  <div><label for="pin">AI access code</label><input id="pin" type="password" autocomplete="new-password" placeholder="only for AI features"></div>
   <div><label for="tol">Date tolerance (days)</label><select id="tol"><option>0</option><option>1</option><option selected>3</option><option>7</option></select></div>
  </div>
  <div class="row" style="margin-top:12px">
@@ -125,7 +125,7 @@ const parsed={1:null,2:null};
  try{parsed[k]=await readLedger(files[k]);applyMeta()}catch(err){$('n'+k).textContent='';$('msg').textContent=files[k].name+': '+err.message}}));
 let swapNote='';
 function applyMeta(){
- const isS=P=>/selmex/i.test(P.meta.owner||'');
+ const isS=P=>!!P.meta.isSelmex||/selmex/i.test(P.meta.owner||'');
  if(parsed[1]&&parsed[2]&&!isS(parsed[1])&&isS(parsed[2])){
   [parsed[1],parsed[2]]=[parsed[2],parsed[1]];[files[1],files[2]]=[files[2],files[1]];
   swapNote=' The two files were in the opposite order (the file you chose as SELMEX is the party\'s own books), so I swapped them.'}
@@ -161,7 +161,12 @@ function parsePdfPages(pages){
   const ls=[];items.slice().sort((a,b)=>a.y-b.y||a.x-b.x).forEach(it=>{const l=ls.find(l=>Math.abs(l.y-it.y)<=3);l?l.it.push(it):ls.push({y:it.y,it:[it]})});
   ls.forEach(l=>l.it.sort((a,b)=>a.x-b.x));ls.sort((a,b)=>a.y-b.y);
   const txt=l=>l.it.map(i=>i.s).join(' ');
-  if(pi===0&&ls.length){meta.owner=txt(ls[0]);const k=ls.findIndex(l=>/ledger account/i.test(txt(l)));if(k>0)meta.account=txt(ls[k-1]);meta.name=meta.account}
+  if(pi===0&&ls.length){
+   const k=ls.findIndex(l=>/ledger account/i.test(txt(l)));
+   if(k>0)meta.account=txt(ls[k-1]);meta.name=meta.account;
+   const block=ls.slice(0,k>1?k-1:5).map(txt),junk=/@|www\.|https?:|gstin|\bpan\b|^(tel|ph|phone|mob|email|e-mail)\b|^[+\d][\d\s\-()+]{6,}$/i;
+   meta.owner=block.find(x=>x&&!junk.test(x.trim()))||block[0]||'';
+   meta.isSelmex=/selmex/i.test(block.join(' '))}
   for(const l of ls){
    const f=s=>l.it.find(i=>i.s.toLowerCase()===s),d=f('debit'),c=f('credit');
    if(d&&c){const b=f('balance'),par=f('particulars');const vs=l.it.filter(i=>/^vch/i.test(i.s));
