@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SELMEX RECO – Ledger Reconciliation</title>
+<script src="config.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<style>
+:root{--navy:#14284b;--red:#c8202f;--bg:#eef0f3;--card:#fff;--ink:#1c2433;--mute:#6b7488;--line:#d9dde4;--ok:#1b7f4b;--okbg:#e3f3ea;--badbg:#fbe6e8;--warnbg:#fff1d6;--warn:#8a5a00}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10151f;--card:#1a2230;--ink:#e8ecf3;--mute:#9aa4b8;--line:#2d3748;--okbg:#17382a;--badbg:#44202a;--warnbg:#463716;--ok:#5fd394;--warn:#f0c46a}}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",Roboto,Arial,sans-serif;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+header{background:var(--navy);color:#fff;padding:14px 24px;border-bottom:4px solid var(--red)}
+header h1{margin:0;font-size:20px;letter-spacing:.3px}
+header p{margin:2px 0 0;font-size:13px;opacity:.8}
+main{max-width:1000px;margin:20px auto;padding:0 14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:18px;margin-bottom:16px}
+h2{font-size:16px;margin:0 0 12px;color:var(--navy)}
+@media(prefers-color-scheme:dark){h2{color:#cfd9ee}}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+label{display:block;font-size:13px;color:var(--mute);margin-bottom:4px}
+input,select{width:100%;padding:9px;border:1px solid var(--line);border-radius:4px;background:var(--card);color:var(--ink);font:inherit}
+.drop{border:2px dashed var(--line);border-radius:6px;padding:16px;text-align:center}
+.drop b{display:block;color:var(--navy);margin-bottom:6px}
+@media(prefers-color-scheme:dark){.drop b{color:#cfd9ee}}
+.fname{font-size:13px;color:var(--ok);margin-top:8px;min-height:18px;text-align:left}
+button{font:inherit;cursor:pointer;border:0;border-radius:4px;padding:10px 18px}
+.go{background:var(--red);color:#fff;font-weight:600}
+.alt{background:transparent;color:var(--navy);border:1px solid var(--line)}
+@media(prefers-color-scheme:dark){.alt{color:#cfd9ee}}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.msg{color:var(--red);font-size:14px;margin-top:10px;min-height:20px}
+.head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.badge{padding:3px 10px;border-radius:12px;font-size:13px;font-weight:600}
+.b-bad{background:var(--badbg);color:var(--red)}.b-ok{background:var(--okbg);color:var(--ok)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:14px 0}
+.stat{background:var(--bg);border-radius:6px;padding:12px}
+.stat span{font-size:13px;color:var(--mute)}
+.stat strong{display:block;font-size:24px}
+.diff{border:1px solid var(--line);border-left:5px solid var(--red);border-radius:6px;padding:14px;margin-bottom:14px}
+.diff strong{display:block;font-size:30px;color:var(--red)}
+.diff.zero{border-left-color:var(--ok)}.diff.zero strong{color:var(--ok)}
+.expl{font-size:14px;color:var(--mute);margin-top:6px}
+.expl li{margin:2px 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chip{background:var(--card);border:1px solid var(--line);color:var(--ink);padding:5px 12px;border-radius:16px;font-size:13px}
+.chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{color:var(--mute);font-weight:600}
+td.n,th.n{text-align:right}
+.st{padding:2px 9px;border-radius:10px;font-size:12px;font-weight:600}
+.s-match{background:var(--okbg);color:var(--ok)}.s-amt,.s-miss{background:var(--badbg);color:var(--red)}.s-date{background:var(--warnbg);color:var(--warn)}
+.note{font-size:13px;color:var(--mute)}
+#result{display:none}
+</style>
+</head>
+<body>
+<header><h1>SELMEX RECO – Smart Ledger Reconciliation</h1><p>SELMEX INDUSTRIES PVT. LTD.</p></header>
+<main>
+<section class="card">
+ <h2>1. Reconciliation details</h2>
+ <div class="row">
+  <div><label for="party">Party name</label><input id="party" placeholder="e.g. ABC Traders"></div>
+  <div><label for="atype">Account type</label><select id="atype"><option value="customer">Customer</option><option value="supplier">Supplier</option></select></div>
+  <div><label for="pin">AI access code</label><input id="pin" type="password" autocomplete="off" placeholder="only for AI features"></div>
+  <div><label for="tol">Date tolerance (days)</label><select id="tol"><option>0</option><option>1</option><option selected>3</option><option>7</option></select></div>
+ </div>
+ <div class="row" style="margin-top:12px">
+  <div><label for="ob1">SELMEX opening balance (optional, ₹)</label><input id="ob1" type="number" value="0"></div>
+  <div><label for="ob2">Party opening balance (optional, ₹)</label><input id="ob2" type="number" value="0"></div>
+ </div>
+</section>
+<section class="card">
+ <h2>2. Upload both ledgers (Excel, CSV, PDF or photo)</h2>
+ <div class="row">
+  <div class="drop"><b>SELMEX ledger</b><input type="file" id="f1" accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"><div class="fname" id="n1"></div></div>
+  <div class="drop"><b>Party ledger</b><input type="file" id="f2" accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"><div class="fname" id="n2"></div></div>
+ </div>
+ <p class="note">As soon as a file is chosen, the party name, period, opening and closing balance and entry count are read from it. Columns are found automatically: date, voucher no., narration, debit, credit. The party's ledger is read from their side, so their credit is our debit.</p>
+ <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="go" id="run">Reconcile</button><button class="alt" id="demo">Try with sample data</button></div>
+ <div class="msg" id="msg" role="alert"></div>
+</section>
+
+<section id="result" class="card">
+ <div class="head"><div><h2 id="rtitle" style="margin:0"></h2><div class="note" id="rsub"></div></div><span class="badge" id="rbadge"></span></div>
+ <div class="stats" id="stats"></div>
+ <div class="diff" id="diff"></div>
+ <div class="head" style="margin:0 0 10px"><button class="alt" id="aibtn">AI summary</button></div>
+ <div class="diff" id="aisum" style="display:none;border-left-color:var(--navy);white-space:pre-wrap"></div>
+ <div class="head"><h2 style="margin:0">Transaction comparison</h2><button class="alt" id="xl">Download Excel</button></div>
+ <div class="chips" id="chips"></div>
+ <div class="tw"><table><thead><tr><th>Voucher</th><th>Date (SELMEX)</th><th>Date (Party)</th><th class="n">SELMEX</th><th class="n">Party</th><th class="n">Difference</th><th>Status</th></tr></thead><tbody id="tb"></tbody></table></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const C=window.CFG||{};
+const AI=/^https:\/\//.test(C.url||'')&&C.key&&!/PASTE/.test(C.key)?{url:C.url.replace(/\/$/,'')+'/functions/v1/reco-ai',anon:C.key}:{url:'',anon:''}; // taken from config.js
+async function aiCall(body){
+ if(!AI.url)throw new Error('AI is not connected yet. Add your Supabase URL and anon key in config.js and deploy the reco-ai Edge Function.');
+ body.pin=$('pin').value;
+ const r=await fetch(AI.url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+AI.anon,'apikey':AI.anon},body:JSON.stringify(body)});
+ const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'AI request failed ('+r.status+')');return j}
+async function aiExtract(file){
+ const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(new Error('Could not read the file'));r.readAsDataURL(file)});
+ const mt=file.type||(/\.pdf$/i.test(file.name)?'application/pdf':'image/jpeg');
+ const j=await aiCall({action:'extract',media_type:mt,data:b64});
+ const rows=(j.rows||[]).map((r,i)=>({date:toDate(r.date),vch:String(r.vch||''),narr:String(r.narr||''),db:+r.debit||0,cr:+r.credit||0,row:i+1})).filter(r=>r.date&&(r.db||r.cr));
+ if(!rows.length)throw new Error('AI could not find ledger entries in this file.');
+ const ds=rows.map(r=>r.date).sort((a,b)=>a-b);
+ return {rows,meta:{name:j.account||'',owner:j.owner||'',account:j.account||'',ob:j.opening==null?null:+j.opening,cb:j.closing==null?null:+j.closing,from:ds[0],to:ds[ds.length-1],ai:true}}}
+const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
+let files={1:null,2:null},rows=[],summary=null,filter='all';
+const parsed={1:null,2:null};
+['1','2'].forEach(k=>$('f'+k).addEventListener('change',async e=>{
+ files[k]=e.target.files[0]||null;parsed[k]=null;$('n'+k).innerHTML='';$('msg').textContent='';
+ if(!files[k])return;
+ $('n'+k).textContent='Reading '+files[k].name+'…';
+ try{parsed[k]=await readLedger(files[k]);applyMeta()}catch(err){$('n'+k).textContent='';$('msg').textContent=files[k].name+': '+err.message}}));
+let swapNote='';
+function applyMeta(){
+ const isS=P=>/selmex/i.test(P.meta.owner||'');
+ if(parsed[1]&&parsed[2]&&!isS(parsed[1])&&isS(parsed[2])){
+  [parsed[1],parsed[2]]=[parsed[2],parsed[1]];[files[1],files[2]]=[files[2],files[1]];
+  swapNote=' The two files were in the opposite order (the file you chose as SELMEX is the party\'s own books), so I swapped them.'}
+ const sgn=$('atype').value==='customer'?1:-1;
+ [1,2].forEach(k=>{const P=parsed[k];if(!P)return;const m=P.meta;
+  const own=k===1?sgn:-sgn; // party ledger is mirrored
+  const obV=m.ob==null?null:own*m.ob,cbV=m.cb==null?null:own*m.cb;
+  if(obV!=null)$('ob'+k).value=obV;
+  const calc=(obV||0)+P.rows.reduce((t,r)=>t+own*(r.db-r.cr),0);
+  let chk='';
+  if(cbV!=null)chk=Math.abs(calc-cbV)<1?'<br>Closing balance in file matches the entries ✓':'<br>⚠ Entries total '+inr(calc)+' but file shows closing '+inr(cbV);
+  $('n'+k).innerHTML='<b style="color:var(--ink)">'+files[k].name+'</b><br>Detected: '+(m.name?'<b>'+m.name+'</b> · ':'')+P.rows.length+' entries · '+fmtD(m.from)+' – '+fmtD(m.to)+'<br>Opening '+(obV!=null?inr(obV):'not found (set to 0)')+' · Closing '+inr(cbV!=null?cbV:calc)+(m.ai?'<br>⚠ Read by AI: please check the totals above':'')+chk});
+ if(!$('party').value.trim()||$('party').dataset.auto==='1'){const n=(parsed[1]&&isS(parsed[1])&&parsed[1].meta.name)||(parsed[2]&&parsed[2].meta.owner)||(parsed[2]&&parsed[2].meta.name)||(parsed[1]&&parsed[1].meta.name);if(n){$('party').value=n;$('party').dataset.auto='1'}}
+ if(parsed[1]&&parsed[2]&&!$('result').style.display.includes('block'))$('msg').style.color='var(--ok)',$('msg').textContent='Details fetched from both files.'+swapNote+' Check them, then click Reconcile.'}
+$('atype').addEventListener('change',applyMeta);
+$('party').addEventListener('input',e=>e.target.dataset.auto='0');
+
+function toNum(v){if(v==null||v==='')return 0;if(typeof v==='number')return v;let s=String(v).replace(/[₹,\s]/g,'');let neg=/^\(.*\)$/.test(s)||/cr$/i.test(s)&&false;s=s.replace(/[()]/g,'').replace(/(dr|cr)$/i,'');const n=parseFloat(s);return isNaN(n)?0:(neg?-n:n)}
+function toDate(v){if(v instanceof Date)return isNaN(v)?null:v;if(typeof v==='number'){return new Date(Math.round((v-25569)*864e5))}
+ if(!v)return null;const s=String(v).trim();let m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+ if(m){let y=+m[3];if(y<100)y+=2000;return new Date(Date.UTC(y,+m[2]-1,+m[1]))}
+ m=s.match(/^(\d{1,2})[-\/ ]([A-Za-z]{3})[a-z]*[-\/ ,]*(\d{2,4})$/);
+ if(m){let y=+m[3];if(y<100)y+=2000;const mo='janfebmaraprmayjunjulaugsepoctnovdec'.indexOf(m[2].toLowerCase())/3;if(mo>=0)return new Date(Date.UTC(y,mo,+m[1]))}
+ m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return new Date(Date.UTC(+m[1],+m[2]-1,+m[3]));
+ const d=new Date(s);return isNaN(d)?null:d}
+const fmtD=d=>d?d.toISOString().slice(0,10).split('-').reverse().join('/'):'—';
+const key=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+
+const AMT=/^\(?-?[\d,]+\.\d{1,2}\)?(\s*(dr|cr))?$/i,DT=/^\d{1,2}[-\/][A-Za-z]{3}[-\/]\d{2,4}$|^\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}$/;
+function parsePdfPages(pages){
+ const rows=[],meta={name:'',owner:'',account:'',ob:null,cb:null};let H=null,rn=0;
+ pages.forEach((items,pi)=>{
+  const ls=[];items.slice().sort((a,b)=>a.y-b.y||a.x-b.x).forEach(it=>{const l=ls.find(l=>Math.abs(l.y-it.y)<=3);l?l.it.push(it):ls.push({y:it.y,it:[it]})});
+  ls.forEach(l=>l.it.sort((a,b)=>a.x-b.x));ls.sort((a,b)=>a.y-b.y);
+  const txt=l=>l.it.map(i=>i.s).join(' ');
+  if(pi===0&&ls.length){meta.owner=txt(ls[0]);const k=ls.findIndex(l=>/ledger account/i.test(txt(l)));if(k>0)meta.account=txt(ls[k-1]);meta.name=meta.account}
+  for(const l of ls){
+   const f=s=>l.it.find(i=>i.s.toLowerCase()===s),d=f('debit'),c=f('credit');
+   if(d&&c){const b=f('balance'),par=f('particulars');const vs=l.it.filter(i=>/^vch/i.test(i.s));
+    const typ=vs.find(i=>/type/i.test(i.s))||vs[0],no=vs.find(i=>/no/i.test(i.s)&&!/type/i.test(i.s))||vs[1]||vs[vs.length-1];
+    const nn=no&&l.it.find(i=>/^no\.?$/i.test(i.s)&&i.x>=no.x);
+    H={d:d.x1,c:c.x1,b:b?b.x1:null,p:par?par.x:0,t:typ?typ.x:0,v:no?(nn?nn.x1:no.x1):d.x-60};continue}
+   if(!H)continue;
+   const di=l.it.find(i=>DT.test(i.s));if(!di)continue;
+   let db=0,cr=0;
+   l.it.filter(i=>i!==di&&AMT.test(i.s)).forEach(a=>{
+    const dist=[['d',Math.abs(a.x1-H.d)],['c',Math.abs(a.x1-H.c)],['b',H.b==null?1e9:Math.abs(a.x1-H.b)]].sort((x,y)=>x[1]-y[1])[0][0];
+    const v=toNum(a.s);if(dist==='d')db+=v;else if(dist==='c')cr+=v});
+   const other=l.it.filter(i=>i!==di&&!AMT.test(i.s));
+   const text=txt(l).toLowerCase();
+   if(/opening\s*balance/.test(text)){meta.ob=db-cr;continue}
+   if(/closing\s*balance/.test(text)){meta.cb=db-cr;continue}
+   const date=toDate(di.s);if(!date||(db===0&&cr===0))continue;
+   rows.push({date,vch:other.filter(i=>Math.abs(i.x1-H.v)<=15).map(i=>i.s).join(' '),
+    narr:other.filter(i=>i.x>=H.p-14&&i.x<H.t-3).map(i=>i.s).join(' '),db,cr,row:++rn})}});
+ if(rows.length){const ds=rows.map(x=>x.date).sort((x,y)=>x-y);meta.from=ds[0];meta.to=ds[ds.length-1]}
+ return {rows,meta}}
+async function readPdf(file){
+ if(!window.pdfjsLib)throw new Error('PDF reader did not load. Check your internet connection and reload.');
+ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+ const doc=await pdfjsLib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise,pages=[];
+ for(let n=1;n<=doc.numPages;n++){const tc=await(await doc.getPage(n)).getTextContent();
+  pages.push(tc.items.filter(i=>i.str&&i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],x1:i.transform[4]+i.width,y:-i.transform[5]})))}
+ const r=parsePdfPages(pages);
+ if(!r.rows.length)throw new Error('No ledger table found in this PDF. If it is a scanned PDF, OCR is needed (a later phase).');
+ return r}
+async function readLedger(file){
+ if(/\.(png|jpe?g)$/i.test(file.name))return aiExtract(file);
+ if(/\.pdf$/i.test(file.name)){try{return await readPdf(file)}catch(e){if(AI.url)return aiExtract(file);throw e}}
+ const buf=await file.arrayBuffer();
+ const wb=XLSX.read(buf,{type:'array',cellDates:true,raw:false&&0});
+ const ws=wb.Sheets[wb.SheetNames[0]];
+ const a=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
+ return parse(a)}
+function parse(a){
+ let h=-1,c={};
+ for(let i=0;i<Math.min(a.length,40);i++){
+  const r=a[i].map(x=>String(x).toLowerCase().trim());const f=re=>r.findIndex(x=>re.test(x));
+  const d=f(/^date|voucher date|txn date|posting/),db=f(/debit|\bdr\b|^dr/),cr=f(/credit|\bcr\b|^cr/);
+  if(d>-1&&db>-1&&cr>-1){h=i;c={d,db,cr,v:f(/voucher|vch|invoice|bill|ref|doc/),n:f(/narr|particular|description|remark/)};break}}
+ if(h<0)throw new Error('Could not find the header row. The file needs Date, Debit and Credit columns.');
+ const out=[],meta={name:'',ob:null,cb:null};
+ for(let i=0;i<h&&!meta.name;i++){const line=a[i].map(x=>String(x).trim()).filter(Boolean);
+  for(const cell of line){const m=cell.match(/(?:ledger account|account name|party name|party|account|name)\s*[:\-]\s*(.+)/i);if(m&&m[1].trim()){meta.name=m[1].trim();break}}}
+ if(!meta.name){for(let i=0;i<h;i++){const cell=a[i].map(x=>String(x).trim()).find(Boolean);
+  if(cell&&/^ledger\b/i.test(cell)===false&&!/selmex|pvt|ltd.*statement|period|from|\d{1,2}[\/-]/i.test(cell)&&cell.length>3&&cell.length<60&&i>0){meta.name=cell;break}}}
+ for(let i=h+1;i<a.length;i++){const r=a[i];
+  const text=(String(r[c.n]||'')+' '+String(r[c.v]||'')+' '+String(r[c.d]||'')).toLowerCase();
+  const isOb=/opening\s*balance/.test(text),isCb=/closing\s*balance/.test(text);
+  if(isOb||isCb){const v=toNum(r[c.db])-toNum(r[c.cr]);if(isOb)meta.ob=v;else meta.cb=v;continue}
+  if(/^\s*total|grand total/.test(text)||/^\s*(total|closing|opening)/.test(String(r[c.d]).toLowerCase()))continue;
+  const d=toDate(r[c.d]),db=toNum(r[c.db]),cr=toNum(r[c.cr]);
+  if(!d||(db===0&&cr===0))continue;
+  out.push({date:d,vch:c.v>-1?String(r[c.v]).trim():'',narr:c.n>-1?String(r[c.n]).trim():'',db,cr,row:i+1})}
+ if(!out.length)throw new Error('No transactions found in the file.');
+ const ds=out.map(x=>x.date).sort((x,y)=>x-y);meta.from=ds[0];meta.to=ds[ds.length-1];
+ return {rows:out,meta}}
+
+function reconcile(s,p,type,tol){
+ // amount owed on each side, positive = increases the balance
+ const sgn=type==='customer'?1:-1;
+ s=s.map((t,i)=>({...t,i,amt:sgn*(t.db-t.cr),used:false,k:key(t.vch)}));
+ p=p.map((t,i)=>({...t,i,amt:sgn*(t.cr-t.db),used:false,k:key(t.vch)}));
+ const out=[],eq=(a,b)=>Math.abs(a-b)<0.5,dd=(a,b)=>Math.round(Math.abs(a-b)/864e5);
+ const push=(a,b,st,why)=>{a&&(a.used=true);b&&(b.used=true);out.push({vch:(a&&a.vch)||(b&&b.vch)||'—',sd:a&&a.date,pd:b&&b.date,sa:a?a.amt:null,pa:b?b.amt:null,st,why})};
+ // 1 voucher number
+ for(const a of s){if(!a.k)continue;
+  let cand=p.filter(b=>!b.used&&b.k===a.k);if(!cand.length)continue;
+  let b=cand.find(x=>eq(x.amt,a.amt))||cand[0];
+  if(eq(a.amt,b.amt))push(a,b,dd(a.date,b.date)>tol?'date':'match','Voucher no. and amount');
+  else push(a,b,'amt','Voucher no. same, amount differs')}
+ // 2 amount + date within 7 days, one-to-one, closest date first
+ const ra=s.filter(x=>!x.used),rb=p.filter(x=>!x.used),pairs=[];
+ ra.forEach(a=>rb.forEach(b=>{if(eq(a.amt,b.amt)&&dd(a.date,b.date)<=7)pairs.push([a,b,dd(a.date,b.date)])}));
+ pairs.sort((x,y)=>x[2]-y[2]);
+ for(const [a,b,d] of pairs){if(a.used||b.used)continue;
+  const amb=pairs.filter(q=>!q[0].used&&!q[1].used&&q[2]===d&&(q[0]===a)!==(q[1]===b)&&(q[0]===a||q[1]===b)).length;
+  if(amb){continue}
+  push(a,b,d>tol?'date':'match','Amount and date (voucher no. differs)')}
+ s.filter(x=>!x.used).forEach(a=>push(a,null,'miss','Not in party books'));
+ p.filter(x=>!x.used).forEach(b=>push(null,b,'miss','Not in SELMEX books'));
+ return out}
+
+function show(party,type,per){
+ const st=(r)=>r.st;
+ const c={match:0,amt:0,date:0,mp:0,ms:0,mpA:0,msA:0};
+ rows.forEach(r=>{if(r.st==='match')c.match++;else if(r.st==='amt')c.amt++;else if(r.st==='date')c.date++;
+  else if(r.sa!=null){c.mp++;c.mpA+=r.sa}else{c.ms++;c.msA+=r.pa}});
+ const amtD=rows.filter(r=>r.st==='amt').reduce((t,r)=>t+(r.sa-r.pa),0);
+ const sb=(+$('ob1').value||0)+rows.reduce((t,r)=>t+(r.sa||0),0),pb=(+$('ob2').value||0)+rows.reduce((t,r)=>t+(r.pa||0),0);
+ const diff=sb-pb,obD=(+$('ob1').value||0)-(+$('ob2').value||0);
+ const unm=c.amt+c.mp+c.ms;
+ summary={party,type,sb,pb,diff,c,amtD,obD};
+ $('aisum').style.display='none';
+ $('rtitle').textContent=party||'Party';
+ $('rsub').textContent=(type==='customer'?'Customer':'Supplier')+' reconciliation · '+per;
+ $('rbadge').textContent=Math.abs(diff)<0.5?'Balances agree':'Difference found';
+ $('rbadge').className='badge '+(Math.abs(diff)<0.5?'b-ok':'b-bad');
+ $('stats').innerHTML=[['Matched',c.match+c.date,'var(--ok)'],['Unmatched / mismatched',unm,'var(--red)'],['SELMEX balance',inr(sb),''],['Party balance',inr(pb),'']].map(x=>`<div class="stat"><span>${x[0]}</span><strong style="color:${x[2]}">${x[1]}</strong></div>`).join('');
+ const side=diff>0?'SELMEX balance is higher than party balance':diff<0?'Party balance is higher than SELMEX balance':'Both balances agree';
+ const li=[];
+ if(Math.abs(obD)>=0.5)li.push(`Opening balance difference: ${inr(obD)}`);
+ if(c.mp)li.push(`${c.mp} entr${c.mp>1?'ies':'y'} missing in party books: ${inr(c.mpA)}`);
+ if(c.ms)li.push(`${c.ms} entr${c.ms>1?'ies':'y'} missing in SELMEX books: ${inr(-c.msA)}`);
+ if(c.amt)li.push(`${c.amt} amount mismatch${c.amt>1?'es':''}: ${inr(amtD)}`);
+ $('diff').className='diff'+(Math.abs(diff)<0.5?' zero':'');
+ $('diff').innerHTML=`<span>Net reconciliation difference (pending)</span><strong>${inr(Math.abs(diff))}</strong><div class="expl">${side}.${li.length?'<ul>'+li.map(x=>'<li>'+x+'</li>').join('')+'</ul>':''}</div>`;
+ const chips=[['all','All'],['match','Matched'],['amt','Amount mismatch'],['miss','Missing entries'],['date','Date mismatch']];
+ $('chips').innerHTML=chips.map(x=>`<button class="chip${filter===x[0]?' on':''}" data-f="${x[0]}">${x[1]}</button>`).join('');
+ $('chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
+ draw();$('result').style.display='block';$('result').scrollIntoView({behavior:'smooth'})}
+const lab={match:'Match',amt:'Amount',date:'Date',miss:'Missing'};
+function draw(){
+ document.querySelectorAll('#chips .chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
+ $('tb').innerHTML=rows.filter(r=>filter==='all'||r.st===filter).map(r=>{const d=r.sa!=null&&r.pa!=null?r.sa-r.pa:null;
+  return `<tr><td title="${r.why}">${r.vch}</td><td>${fmtD(r.sd)}</td><td>${fmtD(r.pd)}</td><td class="n">${r.sa!=null?r.sa.toLocaleString('en-IN'):'—'}</td><td class="n">${r.pa!=null?r.pa.toLocaleString('en-IN'):'—'}</td><td class="n">${d!=null&&Math.abs(d)>=.5?d.toLocaleString('en-IN'):'—'}</td><td><span class="st s-${r.st}">${lab[r.st]}</span></td></tr>`}).join('')||'<tr><td colspan="7">No entries in this filter.</td></tr>'}
+
+async function go(a,b){
+ $('msg').textContent='';
+ try{
+  const s=a,p=b;if(!s||!p)throw new Error('Please upload both ledgers.');
+  const A=Array.isArray(s)?s:(parsed[1]||await readLedger(s)).rows,B=Array.isArray(p)?p:(parsed[2]||await readLedger(p)).rows;$('msg').style.color='';
+  const type=$('atype').value;
+  rows=reconcile(A,B,type,+$('tol').value);filter='all';
+  const all=[...A,...B].map(t=>t.date).sort((x,y)=>x-y);
+  show($('party').value.trim(),type,fmtD(all[0])+' – '+fmtD(all[all.length-1]));
+ }catch(e){$('msg').textContent=e.message}}
+$('run').onclick=()=>go(files[1],files[2]);
+
+$('demo').onclick=()=>{
+ const D=(d)=>new Date(Date.UTC(2026,11,d));
+ $('party').value='ABC Traders';$('ob1').value=0;$('ob2').value=0;$('atype').value='customer';
+ const S=[{date:D(2),vch:'INV-101',db:25000,cr:0},{date:D(5),vch:'INV-102',db:40000,cr:0},{date:D(9),vch:'INV-103',db:15000,cr:0},{date:D(12),vch:'INV-105',db:30000,cr:0},{date:D(20),vch:'RCPT-9',db:0,cr:50000}];
+ const P=[{date:D(2),vch:'INV-101',db:0,cr:25000},{date:D(5),vch:'INV-102',db:0,cr:38000},{date:D(10),vch:'INV-104',db:0,cr:12000},{date:D(16),vch:'INV-105',db:0,cr:30000},{date:D(20),vch:'RCPT-9',db:50000,cr:0}];
+ go(S,P)};
+
+$('aibtn').onclick=async()=>{
+ const box=$('aisum');box.style.display='block';box.textContent='Reading the reconciliation…';
+ try{const m=summary;
+  const issues=rows.filter(r=>r.st!=='match').slice(0,80).map(r=>({voucher:r.vch,selmex_date:fmtD(r.sd),party_date:fmtD(r.pd),selmex_amount:r.sa,party_amount:r.pa,status:lab[r.st],reason:r.why}));
+  const j=await aiCall({action:'summary',data:{party:m.party,type:m.type,selmex_balance:m.sb,party_balance:m.pb,difference:m.diff,opening_difference:m.obD,counts:m.c,issues}});
+  box.textContent=j.text}catch(e){box.textContent=e.message}};
+$('xl').onclick=()=>{
+ const m=summary,c=m.c;
+ const sh=[['SELMEX INDUSTRIES PVT. LTD. – Ledger Reconciliation'],['Party',m.party],['Type',m.type],['Generated',new Date().toLocaleDateString('en-GB')],[],
+  ['SELMEX balance',m.sb],['Party balance',m.pb],['Net difference (pending)',Math.abs(m.diff)],['Matched',c.match+c.date],['Amount mismatch',c.amt],['Missing in party books',c.mp],['Missing in SELMEX books',c.ms]];
+ const det=[['Voucher','SELMEX date','Party date','SELMEX amount','Party amount','Difference','Status','Reason']].concat(rows.map(r=>[r.vch,fmtD(r.sd),fmtD(r.pd),r.sa,r.pa,r.sa!=null&&r.pa!=null?r.sa-r.pa:'',lab[r.st],r.why]));
+ const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sh),'Summary');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(det),'Comparison');
+ XLSX.writeFile(wb,'SELMEX-RECO-'+(m.party||'party').replace(/\W+/g,'_')+'.xlsx')};
+</script>
+</body>
+</html>
