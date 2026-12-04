@@ -68,8 +68,6 @@ td.n,th.n{text-align:right}
  <div class="row">
   <div><label for="party">Party name</label><input id="party" placeholder="e.g. ABC Traders"></div>
   <div><label for="atype">Account type</label><select id="atype"><option value="customer">Customer</option><option value="supplier">Supplier</option></select></div>
-  <div><label for="pin">AI access code</label><input id="pin" type="password" autocomplete="new-password" placeholder="only for AI features"></div>
-  <div><label for="tol">Date tolerance (days)</label><select id="tol"><option>0</option><option>1</option><option selected>3</option><option>7</option></select></div>
  </div>
  <div class="row" style="margin-top:12px">
   <div><label for="ob1">SELMEX opening balance (optional, ₹)</label><input id="ob1" type="number" value="0"></div>
@@ -104,7 +102,6 @@ const C=window.CFG||{};
 const AI=/^https:\/\//.test(C.url||'')&&C.key&&!/PASTE/.test(C.key)?{url:C.url.replace(/\/$/,'')+'/functions/v1/reco-ai',anon:C.key}:{url:'',anon:''}; // taken from config.js
 async function aiCall(body){
  if(!AI.url)throw new Error('AI is not connected yet. Add your Supabase URL and anon key in config.js and deploy the reco-ai Edge Function.');
- body.pin=$('pin').value.trim();
  const r=await fetch(AI.url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+AI.anon,'apikey':AI.anon},body:JSON.stringify(body)});
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'AI request failed ('+r.status+')');return j}
 async function aiExtract(file){
@@ -298,7 +295,7 @@ async function go(a,b){
   const s=a,p=b;if(!s||!p)throw new Error('Please upload both ledgers.');
   const A=Array.isArray(s)?s:(parsed[1]||await readLedger(s)).rows,B=Array.isArray(p)?p:(parsed[2]||await readLedger(p)).rows;$('msg').style.color='';
   const type=$('atype').value;
-  rows=reconcile(A,B,type,+$('tol').value);filter='all';
+  rows=reconcile(A,B,type,3);filter='all';
   const all=[...A,...B].map(t=>t.date).sort((x,y)=>x-y);
   show($('party').value.trim(),type,fmtD(all[0])+' – '+fmtD(all[all.length-1]));
  }catch(e){$('msg').textContent=e.message}}
