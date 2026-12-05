@@ -62,36 +62,40 @@ td.n,th.n{text-align:right}
 .st{padding:2px 9px;border-radius:10px;font-size:12px;font-weight:600}
 .s-match{background:var(--okbg);color:var(--ok)}.s-amt,.s-miss{background:var(--badbg);color:var(--red)}.s-date{background:var(--warnbg);color:var(--warn)}
 .note{font-size:13px;color:var(--mute)}
+.fi{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:8px;font-size:13px;text-align:left}
+.fi .top{display:flex;justify-content:space-between;gap:8px;align-items:center;word-break:break-all}
+.fi input{padding:5px 7px;margin-top:2px}
+.x{padding:0 9px;background:transparent;color:var(--mute);border:1px solid var(--line)}
+.clk{cursor:pointer}.clk:hover,.clk.sel{background:rgba(120,140,190,.14)}
 #result{display:none}
 </style>
 </head>
 <body>
-<header><h1>SELMEX RECO – Smart Ledger Reconciliation</h1><p>SELMEX INDUSTRIES PVT. LTD. · page version 4</p></header>
+<header><h1>SELMEX RECO – Smart Ledger Reconciliation</h1><p>SELMEX INDUSTRIES PVT. LTD. · page version 6</p></header>
 <main>
 <section class="card">
- <h2>1. Reconciliation details</h2>
- <div class="row">
-  <div><label for="party">Party name</label><input id="party" placeholder="e.g. ABC Traders"></div>
-  <div><label for="atype">Account type</label><select id="atype"><option value="customer">Customer</option><option value="supplier">Supplier</option></select></div>
- </div>
- <div class="row" style="margin-top:12px">
-  <div><label for="ob1">SELMEX opening balance (optional, ₹)</label><input id="ob1" type="number" value="0"></div>
-  <div><label for="ob2">Party opening balance (optional, ₹)</label><input id="ob2" type="number" value="0"></div>
- </div>
+ <h2>1. Settings</h2>
+ <div class="row"><div><label for="atype">Default account type (used only when it cannot be detected from the entries)</label><select id="atype"><option value="customer">Customer</option><option value="supplier">Supplier</option></select></div></div>
 </section>
 <section class="card">
- <h2>2. Upload both ledgers (Excel, CSV, PDF or photo)</h2>
+ <h2>2. Upload ledgers: many files, any mix of Excel, CSV, PDF or photo</h2>
  <div class="row">
-  <div class="drop" id="d1" tabindex="0"><b>SELMEX ledger</b><div class="hint">Drag &amp; drop here, <u>click to browse</u>,<br>or press <b style="display:inline;margin:0">Ctrl+V</b> to paste a copied file / screenshot</div><input type="file" id="f1" accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"><div class="fname" id="n1"></div></div>
-  <div class="drop" id="d2" tabindex="0"><b>Party ledger</b><div class="hint">Drag &amp; drop here, <u>click to browse</u>,<br>or press <b style="display:inline;margin:0">Ctrl+V</b> to paste a copied file / screenshot</div><input type="file" id="f2" accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"><div class="fname" id="n2"></div></div>
+  <div><div class="drop" id="d1" tabindex="0"><b>SELMEX ledgers (our books)</b><div class="hint">Drag &amp; drop <b style="display:inline;margin:0">many files</b> here, <u>click to browse</u>,<br>or press <b style="display:inline;margin:0">Ctrl+V</b> to paste</div><input type="file" id="f1" multiple accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"></div><div id="l1"></div></div>
+  <div><div class="drop" id="d2" tabindex="0"><b>Party ledgers (their books)</b><div class="hint">Drag &amp; drop <b style="display:inline;margin:0">many files</b> here, <u>click to browse</u>,<br>or press <b style="display:inline;margin:0">Ctrl+V</b> to paste</div><input type="file" id="f2" multiple accept=".xlsx,.xls,.csv,.pdf,.png,.jpg,.jpeg"></div><div id="l2"></div></div>
  </div>
- <p class="note">As soon as a file is added (dragged, pasted or chosen), the party name, period, opening and closing balance and entry count are read from it. Columns are found automatically: date, voucher no., narration, debit, credit. The party's ledger is read from their side, so their credit is our debit.</p>
- <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="go" id="run">Reconcile</button><button class="alt" id="demo">Try with sample data</button></div>
+ <p class="note">Each file is read as soon as it is added and the party is identified from it. Files of the same party (for example ledgers from different locations) are combined into one reconciliation, and every party gets its own result. SELMEX can be on either side: PDF on one side and Excel on the other works. A file in the wrong box is moved when its header shows whose books it is. Party names can be corrected before you reconcile.</p>
+ <div id="ginfo" class="note" style="margin:8px 0"></div>
+ <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="go" id="run">Reconcile all parties</button><button class="alt" id="demo">Try with sample data</button></div>
  <div class="msg" id="msg" role="alert"></div>
+</section>
+<section id="overview" class="card" style="display:none">
+ <div class="head"><h2 style="margin:0">Parties found: a separate reconciliation for each</h2><button class="alt" id="xlall">Download all (Excel)</button></div>
+ <p class="note">Click a party to open its full reconciliation below.</p>
+ <div class="tw"><table><thead><tr><th>Party</th><th>Type</th><th class="n">SELMEX balance</th><th class="n">Party balance</th><th class="n">Difference</th><th class="n">Unmatched</th><th>Status</th></tr></thead><tbody id="otb"></tbody></table></div>
 </section>
 
 <section id="result" class="card">
- <div class="head"><div><h2 id="rtitle" style="margin:0"></h2><div class="note" id="rsub"></div></div><span class="badge" id="rbadge"></span></div>
+ <div class="head"><div><h2 id="rtitle" style="margin:0"></h2><div class="note" id="rsub"></div><select id="ptype" style="width:auto;margin-top:6px"><option value="customer">Customer account</option><option value="supplier">Supplier account</option></select></div><span class="badge" id="rbadge"></span></div>
  <div class="stats" id="stats"></div>
  <div class="diff" id="diff"></div>
 
@@ -123,70 +127,113 @@ async function aiExtract(file){
  const ds=rows.map(r=>r.date).sort((a,b)=>a-b);
  return {rows,meta:{name:j.account||'',owner:j.owner||'',account:j.account||'',ob:j.opening==null?null:+j.opening,cb:j.closing==null?null:+j.closing,from:ds[0],to:ds[ds.length-1],ai:true}}}
 const inr=n=>'₹'+Math.round(n).toLocaleString('en-IN');
-let files={1:null,2:null},rows=[],summary=null,filter='all';
-const parsed={1:null,2:null};
-async function setFile(k,f){
- files[k]=f||null;parsed[k]=null;$('n'+k).innerHTML='';$('msg').textContent='';
- if(!f)return;
- if(!/\.(xlsx|xls|csv|pdf|png|jpe?g)$/i.test(f.name)){files[k]=null;$('msg').style.color='';$('msg').textContent=f.name+': unsupported file. Use Excel, CSV, PDF, PNG or JPG.';return}
- $('n'+k).textContent='Reading '+f.name+'…';
- try{parsed[k]=await readLedger(f);applyMeta()}catch(err){$('n'+k).textContent='';$('msg').textContent=f.name+': '+err.message}}
-// give pasted/dropped files a proper name + extension
+let rows=[],summary=null,filter='all';
+const side={1:[],2:[]};let results=[],cur=null,curI=-1,lastZone='1';
+const EXT=/\.(xlsx|xls|csv|pdf|png|jpe?g)$/i;
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function fixName(f,k){
- if(/\.(xlsx|xls|csv|pdf|png|jpe?g)$/i.test(f.name))return f;
+ if(EXT.test(f.name))return f;
  const ext={'application/pdf':'pdf','image/png':'png','image/jpeg':'jpg','text/csv':'csv','application/vnd.ms-excel':'xls','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':'xlsx'}[f.type];
  if(!ext)return f;
- return new File([f],'pasted-ledger-'+k+'.'+ext,{type:f.type})}
-let lastZone='1';
-['1','2'].forEach(k=>{
- const z=$('d'+k),inp=$('f'+k);
+ return new File([f],'pasted-ledger-'+k+'-'+(Date.now()%10000)+'.'+ext,{type:f.type})}
+const fmtBal=v=>inr(Math.abs(v))+(v>=0?' Dr':' Cr');
+function entryInfo(e){const m=e.P.meta,R=e.P.rows;
+ const calc=(m.ob||0)+R.reduce((t,r)=>t+r.db-r.cr,0);
+ let chk='';if(m.cb!=null)chk=Math.abs(calc-m.cb)<1?' · closing matches entries ✓':' · ⚠ entries give '+fmtBal(calc)+' but file shows '+fmtBal(m.cb);
+ return R.length+' entries · '+fmtD(m.from)+' – '+fmtD(m.to)+'<br>Opening '+(m.ob!=null?fmtBal(m.ob):'not found (0)')+' · Closing '+fmtBal(m.cb!=null?m.cb:calc)+chk+(m.sheets?' · '+m.sheets+' sheets merged':'')+(m.ai?'<br>⚠ Read by AI: please check the totals':'')}
+// ---- party identification and grouping
+function norm(n){return String(n||'').toLowerCase().replace(/\(.*?\)/g,' ').replace(/\b(pvt|private|ltd|limited|llp|llc|inc|co|company|the)\b/g,' ').replace(/[^a-z0-9]/g,'')}
+function groupsNow(){const g=[];
+ [1,2].forEach(k=>side[k].forEach(e=>{if(!e.P)return;
+  const key=norm(e.name)||norm(e.file.name);
+  let t=g.find(x=>x.key===key||(Math.min(x.key.length,key.length)>=6&&(x.key.startsWith(key)||key.startsWith(x.key))));
+  if(!t){t={key,name:e.name||e.file.name,ea:[],eb:[]};g.push(t)}
+  (k===1?t.ea:t.eb).push(e)}));return g}
+function ginfo(){const g=groupsNow();
+ $('ginfo').innerHTML=g.length?'<b>Parties found:</b> '+g.map(x=>esc(x.name)+' ('+x.ea.length+' SELMEX file'+(x.ea.length===1?'':'s')+', '+x.eb.length+' party file'+(x.eb.length===1?'':'s')+(x.ea.length&&x.eb.length?'':' ⚠ one side missing')+')').join(' · '):''}
+function renderSides(){
+ [1,2].forEach(k=>{$('l'+k).innerHTML=side[k].map((e,i)=>'<div class="fi"><div class="top"><b>'+esc(e.file.name)+'</b><button class="x" data-k="'+k+'" data-i="'+i+'" title="Remove" aria-label="Remove file">✕</button></div>'+
+  (e.busy?'<div class="note">Reading…</div>':e.err?'<div style="color:var(--red)">'+esc(e.err)+'</div>':
+  '<label>Party (detected, you can correct it)</label><input data-k="'+k+'" data-i="'+i+'" value="'+esc(e.name)+'" placeholder="type party name">'+
+  (e.moved?'<div class="note">Moved here: this file is '+(k===1?'SELMEX':'the party')+"'s own books.</div>":'')+
+  '<div class="note" style="margin-top:4px">'+entryInfo(e)+'</div>')+'</div>').join('')});
+ ginfo()}
+async function addFiles(k,list){
+ k=+k;const bad=[];$('msg').style.color='';$('msg').textContent='';
+ for(const f0 of list){const f=fixName(f0,k);
+  if(!EXT.test(f.name)){bad.push(f.name+' (unsupported type)');continue}
+  if([1,2].some(s=>side[s].some(e=>e.file.name===f.name&&e.file.size===f.size))){bad.push(f.name+' (already added)');continue}
+  const e={file:f,P:null,err:'',name:'',busy:true};side[k].push(e);renderSides();
+  try{e.P=await readLedger(f)}catch(err){e.err=err.message}
+  e.busy=false;
+  if(e.P){const m=e.P.meta;let kk=k;
+   if(m.isSelmex===true&&k===2)kk=1;else if(m.isSelmex===false&&k===1)kk=2;
+   if(kk!==k){side[k]=side[k].filter(x=>x!==e);side[kk].push(e);e.moved=true}
+   e.name=kk===1?(m.account||m.name||''):(m.owner||'')}
+  renderSides()}
+ if(bad.length)$('msg').textContent='Skipped: '+bad.join(', ')}
+[1,2].forEach(k=>{
+ const z=$('d'+k),inp=$('f'+k),L=$('l'+k);
  inp.addEventListener('click',e=>e.stopPropagation());
- inp.addEventListener('change',e=>{const f=e.target.files[0];e.target.value='';setFile(k,f?fixName(f,k):null)});
- z.addEventListener('click',()=>{lastZone=k;inp.click()});
- z.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();lastZone=k;inp.click()}});
- z.addEventListener('focus',()=>{lastZone=k});
- z.addEventListener('mouseenter',()=>{lastZone=k});
+ inp.addEventListener('change',e=>{const fl=[...e.target.files];e.target.value='';addFiles(k,fl)});
+ z.addEventListener('click',()=>{lastZone=String(k);inp.click()});
+ z.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();lastZone=String(k);inp.click()}});
+ z.addEventListener('focus',()=>{lastZone=String(k)});
+ z.addEventListener('mouseenter',()=>{lastZone=String(k)});
  ['dragenter','dragover'].forEach(ev=>z.addEventListener(ev,e=>{e.preventDefault();z.classList.add('over')}));
  ['dragleave','dragend'].forEach(ev=>z.addEventListener(ev,()=>z.classList.remove('over')));
- z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');lastZone=k;
-  const fl=[...(e.dataTransfer.files||[])];if(!fl.length)return;
-  setFile(k,fixName(fl[0],k));
-  // two files dropped at once -> second one goes to the other box
-  if(fl[1])setFile(k==='1'?'2':'1',fixName(fl[1],k==='1'?'2':'1'))})});
-// stop the browser opening files dropped outside the boxes
+ z.addEventListener('drop',e=>{e.preventDefault();z.classList.remove('over');lastZone=String(k);addFiles(k,[...(e.dataTransfer.files||[])])});
+ L.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('.x');if(!b)return;side[b.dataset.k].splice(+b.dataset.i,1);renderSides()});
+ L.addEventListener('change',e=>{const t=e.target;if(t.tagName!=='INPUT')return;side[t.dataset.k][+t.dataset.i].name=t.value.trim();ginfo()})});
 ['dragover','drop'].forEach(ev=>window.addEventListener(ev,e=>{if(!e.target.closest||!e.target.closest('.drop'))e.preventDefault()}));
-// Ctrl+V anywhere on the page
 document.addEventListener('paste',e=>{
  const t=e.target;if(t&&/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)&&t.type!=='file')return;
- const items=[...(e.clipboardData?.files||[])];
- if(!items.length)return;
- e.preventDefault();
- // target: box under mouse/focus; if it is already filled and the other is empty, use the empty one
- let k=lastZone;
- if(files[k]&&!files[k==='1'?'2':'1'])k=k==='1'?'2':'1';
- const o=k==='1'?'2':'1';
- setFile(k,fixName(items[0],k));
- if(items[1])setFile(o,fixName(items[1],o));
- const z=$('d'+k);z.classList.add('active');setTimeout(()=>z.classList.remove('active'),700)});
-let swapNote='';
-function applyMeta(){
- const isS=P=>!!P.meta.isSelmex||/selmex/i.test(P.meta.owner||'');
- if(parsed[1]&&parsed[2]&&!isS(parsed[1])&&isS(parsed[2])){
-  [parsed[1],parsed[2]]=[parsed[2],parsed[1]];[files[1],files[2]]=[files[2],files[1]];
-  swapNote=' The two files were in the opposite order (the file you chose as SELMEX is the party\'s own books), so I swapped them.'}
- const sgn=$('atype').value==='customer'?1:-1;
- [1,2].forEach(k=>{const P=parsed[k];if(!P)return;const m=P.meta;
-  const own=k===1?sgn:-sgn; // party ledger is mirrored
-  const obV=m.ob==null?null:own*m.ob,cbV=m.cb==null?null:own*m.cb;
-  if(obV!=null)$('ob'+k).value=obV;
-  const calc=(obV||0)+P.rows.reduce((t,r)=>t+own*(r.db-r.cr),0);
-  let chk='';
-  if(cbV!=null)chk=Math.abs(calc-cbV)<1?'<br>Closing balance in file matches the entries ✓':'<br>⚠ Entries total '+inr(calc)+' but file shows closing '+inr(cbV);
-  $('n'+k).innerHTML='<b style="color:var(--ink)">'+files[k].name+'</b><br>Detected: '+(m.name?'<b>'+m.name+'</b> · ':'')+P.rows.length+' entries · '+fmtD(m.from)+' – '+fmtD(m.to)+'<br>Opening '+(obV!=null?inr(obV):'not found (set to 0)')+' · Closing '+inr(cbV!=null?cbV:calc)+(m.ai?'<br>⚠ Read by AI: please check the totals above':'')+chk});
- if(!$('party').value.trim()||$('party').dataset.auto==='1'){const n=(parsed[1]&&isS(parsed[1])&&parsed[1].meta.name)||(parsed[2]&&parsed[2].meta.owner)||(parsed[2]&&parsed[2].meta.name)||(parsed[1]&&parsed[1].meta.name);if(n){$('party').value=n;$('party').dataset.auto='1'}}
- if(parsed[1]&&parsed[2]&&!$('result').style.display.includes('block'))$('msg').style.color='var(--ok)',$('msg').textContent='Details fetched from both files.'+swapNote+' Check them, then click Reconcile.'}
-$('atype').addEventListener('change',applyMeta);
-$('party').addEventListener('input',e=>e.target.dataset.auto='0');
+ const items=[...(e.clipboardData?.files||[])];if(!items.length)return;
+ e.preventDefault();addFiles(+lastZone,items);
+ const z=$('d'+lastZone);z.classList.add('active');setTimeout(()=>z.classList.remove('active'),700)});
+// ---- per-party reconciliation
+function guessType(r){let c=0,s=0;const has=(es,re)=>es.some(e=>e.P.rows.some(x=>re.test(x.narr||'')));
+ if(has(r.ea,/sale/i)||has(r.eb,/purchase/i))c=1;
+ if(has(r.ea,/purchase/i)||has(r.eb,/sale/i))s=1;
+ return c&&!s?'customer':s&&!c?'supplier':null}
+const sumOb=(es,own)=>es.reduce((t,e)=>t+(e.P.meta.ob!=null?own*e.P.meta.ob:0),0);
+function calcRes(r,type){const sgn=type==='customer'?1:-1;r.type=type;
+ r.rows=reconcile(r.A,r.B,type,3);r.ob1=sumOb(r.ea,sgn);r.ob2=sumOb(r.eb,-sgn);return r}
+function stats(r){
+ const c={match:0,amt:0,date:0,mp:0,ms:0,mpA:0,msA:0};
+ r.rows.forEach(x=>{if(x.st==='match')c.match++;else if(x.st==='amt')c.amt++;else if(x.st==='date')c.date++;
+  else if(x.sa!=null){c.mp++;c.mpA+=x.sa}else{c.ms++;c.msA+=x.pa}});
+ const amtD=r.rows.filter(x=>x.st==='amt').reduce((t,x)=>t+(x.sa-x.pa),0);
+ const sb=r.ob1+r.rows.reduce((t,x)=>t+(x.sa||0),0),pb=r.ob2+r.rows.reduce((t,x)=>t+(x.pa||0),0);
+ return {c,amtD,sb,pb,diff:sb-pb,obD:r.ob1-r.ob2,unm:c.amt+c.mp+c.ms}}
+function drawOverview(){
+ $('overview').style.display='block';
+ $('otb').innerHTML=results.map((r,i)=>{
+  if(r.missing)return '<tr><td><b>'+esc(r.name)+'</b></td><td colspan="6" class="note">⚠ '+esc(r.missing)+'</td></tr>';
+  const S=stats(r),ok=Math.abs(S.diff)<0.5;
+  return '<tr class="clk'+(i===curI?' sel':'')+'" data-i="'+i+'"><td><b>'+esc(r.name)+'</b><div class="note">'+r.ea.length+' SELMEX file'+(r.ea.length===1?'':'s')+' · '+r.eb.length+' party file'+(r.eb.length===1?'':'s')+'</div></td><td>'+(r.type==='customer'?'Customer':'Supplier')+'</td><td class="n">'+inr(S.sb)+'</td><td class="n">'+inr(S.pb)+'</td><td class="n"><b>'+inr(Math.abs(S.diff))+'</b></td><td class="n">'+S.unm+'</td><td><span class="st '+(ok?'s-match':'s-amt')+'">'+(ok?'Agree':'Difference')+'</span></td></tr>'}).join('')}
+function openParty(i,noScroll){
+ cur=results[i];curI=i;rows=cur.rows;filter='all';$('ptype').value=cur.type;
+ const ds=[...cur.A,...cur.B].map(t=>t.date).sort((x,y)=>x-y);
+ show(cur.name,cur.type,fmtD(ds[0])+' – '+fmtD(ds[ds.length-1]),noScroll);
+ document.querySelectorAll('#otb tr').forEach(tr=>tr.classList.toggle('sel',+tr.dataset.i===i))}
+function runAll(){
+ $('msg').style.color='';$('msg').textContent='';
+ if([1,2].some(k=>side[k].some(e=>e.busy))){$('msg').textContent='Some files are still being read. Wait a moment and try again.';return}
+ const g=groupsNow();
+ if(!g.length){$('msg').textContent='Please add the ledgers first.';return}
+ const dflt=$('atype').value;
+ results=g.map(x=>{
+  if(!x.ea.length||!x.eb.length)return {name:x.name,missing:x.ea.length?'Party ledger missing. Add it to reconcile this party.':'SELMEX ledger missing. Add it to reconcile this party.'};
+  const r={name:x.name,ea:x.ea,eb:x.eb,A:x.ea.flatMap(e=>e.P.rows),B:x.eb.flatMap(e=>e.P.rows)};
+  r.auto=guessType(r);return calcRes(r,r.auto||dflt)});
+ curI=-1;drawOverview();
+ const first=results.findIndex(r=>!r.missing);
+ if(first>=0)openParty(first,true);else $('result').style.display='none';
+ $('overview').scrollIntoView({behavior:'smooth'})}
+$('run').onclick=runAll;
+$('otb').addEventListener('click',e=>{const tr=e.target.closest&&e.target.closest('tr[data-i]');if(tr)openParty(+tr.dataset.i)});
+$('ptype').onchange=()=>{if(!cur)return;calcRes(cur,$('ptype').value);drawOverview();openParty(curI,true)};
 
 function toNum(v){if(v==null||v==='')return 0;if(typeof v==='number')return v;let s=String(v).replace(/[₹,\s]/g,'');let neg=/^\(.*\)$/.test(s)||/cr$/i.test(s)&&false;s=s.replace(/[()]/g,'').replace(/(dr|cr)$/i,'');const n=parseFloat(s);return isNaN(n)?0:(neg?-n:n)}
 function toDate(v){if(v instanceof Date)return isNaN(v)?null:v;if(typeof v==='number'){return new Date(Math.round((v-25569)*864e5))}
@@ -250,10 +297,15 @@ async function readLedger(file){
  if(/\.(png|jpe?g)$/i.test(file.name))return aiExtract(file);
  if(/\.pdf$/i.test(file.name)){try{return await readPdf(file)}catch(e){if(AI.url)return aiExtract(file);throw e}}
  const buf=await file.arrayBuffer();
- const wb=XLSX.read(buf,{type:'array',cellDates:true,raw:false&&0});
- const ws=wb.Sheets[wb.SheetNames[0]];
- const a=XLSX.utils.sheet_to_json(ws,{header:1,raw:true,defval:''});
- return parse(a)}
+ const wb=XLSX.read(buf,{type:'array',cellDates:true});
+ const outs=[];let firstErr=null;
+ for(const sn of wb.SheetNames){try{outs.push(parse(XLSX.utils.sheet_to_json(wb.Sheets[sn],{header:1,raw:true,defval:''})))}catch(e){firstErr=firstErr||e}}
+ if(!outs.length)throw firstErr||new Error('No transactions found in the file.');
+ if(outs.length===1)return outs[0];
+ const m0={...outs[0].meta},sum=k=>outs.some(o=>o.meta[k]!=null)?outs.reduce((t,o)=>t+(o.meta[k]||0),0):null;
+ m0.ob=sum('ob');m0.cb=sum('cb');m0.sheets=outs.length;
+ const rs=outs.flatMap(o=>o.rows),ds=rs.map(r=>r.date).sort((a,b)=>a-b);m0.from=ds[0];m0.to=ds[ds.length-1];
+ return {rows:rs,meta:m0}}
 function parse(a){
  let h=-1,c={};
  for(let i=0;i<Math.min(a.length,40);i++){
@@ -276,6 +328,10 @@ function parse(a){
   out.push({date:d,vch:c.v>-1?String(r[c.v]).trim():'',narr:c.n>-1?String(r[c.n]).trim():'',db,cr,row:i+1})}
  if(!out.length)throw new Error('No transactions found in the file.');
  const ds=out.map(x=>x.date).sort((x,y)=>x-y);meta.from=ds[0];meta.to=ds[ds.length-1];
+ const junkL=/@|www\.|https?:|gstin|\bpan\b|^(tel|ph|phone|mob|email|e-mail)\b|ledger|statement|period|\bfrom\b|^\d/i;
+ const lines=a.slice(0,h).map(r=>r.map(x=>String(x).trim()).filter(Boolean).join(' ')).filter(x=>x&&x!==meta.name&&!/(ledger account|account name|party name|party|account|name)\s*[:\-]/i.test(x));
+ meta.account=meta.name;meta.owner=lines.find(x=>!junkL.test(x))||'';
+ meta.isSelmex=lines.length?/selmex/i.test(lines.join(' ')):undefined;
  return {rows:out,meta}}
 
 
@@ -289,7 +345,7 @@ function dateCheck(r){
 // ---- invoice-wise payment status (from SELMEX books, payments applied oldest invoice first)
 let payRows=[],payTot={bill:0,paid:0,pend:0,adv:0},pf='all';
 function buildPay(){
- const ob=+$('ob1').value||0;
+ const ob=cur.ob1||0;
  const ent=rows.filter(r=>r.sa!=null).map(r=>({vch:r.vch,date:r.sd,amt:r.sa}))
   .sort((a,b)=>(a.date-b.date)||0);
  const inv=[],pays=[];
@@ -322,7 +378,7 @@ function drawPay(){
  const cnt=k=>payRows.filter(i=>k==='all'||i.st===k).length;
  $('pchips').innerHTML=[['all','All'],['unpaid','Unpaid'],['part','Part paid'],['paid','Paid']].map(x=>`<button class="chip${pf===x[0]?' on':''}" data-p="${x[0]}">${x[1]} (${cnt(x[0])})</button>`).join('');
  $('pchips').querySelectorAll('button').forEach(b=>b.onclick=()=>{pf=b.dataset.p;drawPay()});
- $('ptb').innerHTML=payRows.filter(i=>pf==='all'||i.st===pf).map(i=>`<tr><td>${i.vch}</td><td>${fmtD(i.date)}</td><td class="n">${Math.round(i.amt).toLocaleString('en-IN')}</td><td class="n">${i.paid>0.5?Math.round(i.paid).toLocaleString('en-IN'):'—'}</td><td class="n"><b>${i.pend>0.5?Math.round(i.pend).toLocaleString('en-IN'):'—'}</b></td><td>${payDates(i)}</td><td>${i.days==null?'—':i.days+(i.st==='paid'?' to pay':' pending')}</td><td><span class="st ${pCls[i.st]}">${pLab[i.st]}</span></td></tr>`).join('')||'<tr><td colspan="8">Nothing in this filter.</td></tr>'}
+ $('ptb').innerHTML=payRows.filter(i=>pf==='all'||i.st===pf).map(i=>`<tr><td>${esc(i.vch)}</td><td>${fmtD(i.date)}</td><td class="n">${Math.round(i.amt).toLocaleString('en-IN')}</td><td class="n">${i.paid>0.5?Math.round(i.paid).toLocaleString('en-IN'):'—'}</td><td class="n"><b>${i.pend>0.5?Math.round(i.pend).toLocaleString('en-IN'):'—'}</b></td><td>${payDates(i)}</td><td>${i.days==null?'—':i.days+(i.st==='paid'?' to pay':' pending')}</td><td><span class="st ${pCls[i.st]}">${pLab[i.st]}</span></td></tr>`).join('')||'<tr><td colspan="8">Nothing in this filter.</td></tr>'}
 function reconcile(s,p,type,tol){
  // amount owed on each side, positive = increases the balance
  const sgn=type==='customer'?1:-1;
@@ -348,15 +404,8 @@ function reconcile(s,p,type,tol){
  p.filter(x=>!x.used).forEach(b=>push(null,b,'miss','Not in SELMEX books'));
  return out}
 
-function show(party,type,per){
- const st=(r)=>r.st;
- const c={match:0,amt:0,date:0,mp:0,ms:0,mpA:0,msA:0};
- rows.forEach(r=>{if(r.st==='match')c.match++;else if(r.st==='amt')c.amt++;else if(r.st==='date')c.date++;
-  else if(r.sa!=null){c.mp++;c.mpA+=r.sa}else{c.ms++;c.msA+=r.pa}});
- const amtD=rows.filter(r=>r.st==='amt').reduce((t,r)=>t+(r.sa-r.pa),0);
- const sb=(+$('ob1').value||0)+rows.reduce((t,r)=>t+(r.sa||0),0),pb=(+$('ob2').value||0)+rows.reduce((t,r)=>t+(r.pa||0),0);
- const diff=sb-pb,obD=(+$('ob1').value||0)-(+$('ob2').value||0);
- const unm=c.amt+c.mp+c.ms;
+function show(party,type,per,noScroll){
+ const {c,amtD,sb,pb,diff,obD,unm}=stats(cur);
  summary={party,type,sb,pb,diff,c,amtD,obD};
  $('aisum').style.display='none';
  $('rtitle').textContent=party||'Party';
@@ -375,31 +424,21 @@ function show(party,type,per){
  const chips=[['all','All'],['match','Matched'],['amt','Amount mismatch'],['miss','Missing entries'],['date','Date mismatch']];
  $('chips').innerHTML=chips.map(x=>`<button class="chip${filter===x[0]?' on':''}" data-f="${x[0]}">${x[1]}</button>`).join('');
  $('chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
- buildPay();pf='all';drawPay();draw();$('result').style.display='block';$('result').scrollIntoView({behavior:'smooth'})}
+ buildPay();pf='all';drawPay();draw();$('result').style.display='block';if(!noScroll)$('result').scrollIntoView({behavior:'smooth'})}
 const lab={match:'Match',amt:'Amount',date:'Date',miss:'Missing'};
 function draw(){
  document.querySelectorAll('#chips .chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
  $('tb').innerHTML=rows.filter(r=>filter==='all'||r.st===filter).map(r=>{const d=r.sa!=null&&r.pa!=null?r.sa-r.pa:null;
-  return `<tr><td title="${r.why}">${r.vch}</td><td>${fmtD(r.sd)}</td><td>${fmtD(r.pd)}</td><td>${dateCheck(r)}</td><td class="n">${r.sa!=null?r.sa.toLocaleString('en-IN'):'—'}</td><td class="n">${r.pa!=null?r.pa.toLocaleString('en-IN'):'—'}</td><td class="n">${d!=null&&Math.abs(d)>=.5?d.toLocaleString('en-IN'):'—'}</td><td><span class="st s-${r.st}">${lab[r.st]}</span></td></tr>`}).join('')||'<tr><td colspan="8">No entries in this filter.</td></tr>'}
-
-async function go(a,b){
- $('msg').textContent='';
- try{
-  const s=a,p=b;if(!s||!p)throw new Error('Please upload both ledgers.');
-  const A=Array.isArray(s)?s:(parsed[1]||await readLedger(s)).rows,B=Array.isArray(p)?p:(parsed[2]||await readLedger(p)).rows;$('msg').style.color='';
-  const type=$('atype').value;
-  rows=reconcile(A,B,type,3);filter='all';
-  const all=[...A,...B].map(t=>t.date).sort((x,y)=>x-y);
-  show($('party').value.trim(),type,fmtD(all[0])+' – '+fmtD(all[all.length-1]));
- }catch(e){$('msg').textContent=e.message}}
-$('run').onclick=()=>go(files[1],files[2]);
+  return `<tr><td title="${esc(r.why)}">${esc(r.vch)}</td><td>${fmtD(r.sd)}</td><td>${fmtD(r.pd)}</td><td>${dateCheck(r)}</td><td class="n">${r.sa!=null?r.sa.toLocaleString('en-IN'):'—'}</td><td class="n">${r.pa!=null?r.pa.toLocaleString('en-IN'):'—'}</td><td class="n">${d!=null&&Math.abs(d)>=.5?d.toLocaleString('en-IN'):'—'}</td><td><span class="st s-${r.st}">${lab[r.st]}</span></td></tr>`}).join('')||'<tr><td colspan="8">No entries in this filter.</td></tr>'}
 
 $('demo').onclick=()=>{
- const D=(d)=>new Date(Date.UTC(2026,11,d));
- $('party').value='ABC Traders';$('ob1').value=0;$('ob2').value=0;$('atype').value='customer';
- const S=[{date:D(2),vch:'INV-101',db:25000,cr:0},{date:D(5),vch:'INV-102',db:40000,cr:0},{date:D(9),vch:'INV-103',db:15000,cr:0},{date:D(12),vch:'INV-105',db:30000,cr:0},{date:D(20),vch:'RCPT-9',db:0,cr:50000}];
- const P=[{date:D(2),vch:'INV-101',db:0,cr:25000},{date:D(5),vch:'INV-102',db:0,cr:38000},{date:D(10),vch:'INV-104',db:0,cr:12000},{date:D(16),vch:'INV-105',db:0,cr:30000},{date:D(20),vch:'RCPT-9',db:50000,cr:0}];
- go(S,P)};
+ const D=(m,d)=>new Date(Date.UTC(2026,m,d));
+ const mk=(name,R)=>({file:{name:name+' (sample)',size:R.length},P:{rows:R,meta:{name,owner:name,account:name,ob:null,cb:null}},name,err:'',busy:false});
+ side[1]=[mk('ABC Traders',[{date:D(11,2),vch:'INV-101',narr:'Sales',db:25000,cr:0},{date:D(11,5),vch:'INV-102',narr:'Sales',db:40000,cr:0},{date:D(11,9),vch:'INV-103',narr:'Sales',db:15000,cr:0},{date:D(11,12),vch:'INV-105',narr:'Sales',db:30000,cr:0},{date:D(11,20),vch:'RCPT-9',narr:'Receipt',db:0,cr:50000}]),
+  mk('XYZ Supplies',[{date:D(10,3),vch:'P-77',narr:'Purchase',db:0,cr:50000},{date:D(10,20),vch:'PAY-5',narr:'Payment',db:20000,cr:0}])];
+ side[2]=[mk('ABC Traders',[{date:D(11,2),vch:'INV-101',narr:'Purchase',db:0,cr:25000},{date:D(11,5),vch:'INV-102',narr:'Purchase',db:0,cr:38000},{date:D(11,10),vch:'INV-104',narr:'Purchase',db:0,cr:12000},{date:D(11,16),vch:'INV-105',narr:'Purchase',db:0,cr:30000},{date:D(11,20),vch:'RCPT-9',narr:'Receipt',db:50000,cr:0}]),
+  mk('XYZ Supplies',[{date:D(10,3),vch:'P-77',narr:'Sale',db:48000,cr:0},{date:D(10,20),vch:'PAY-5',narr:'Receipt',db:0,cr:20000}])];
+ renderSides();runAll()};
 
 $('aibtn').onclick=async()=>{
  const box=$('aisum');box.style.display='block';box.textContent='Reading the reconciliation…';
@@ -416,6 +455,16 @@ $('xl').onclick=()=>{
   const pay=[['Invoice','Invoice date','Amount','Paid','Pending','Payment date(s)','Days','Status']].concat(payRows.map(i=>[i.vch,fmtD(i.date),Math.round(i.amt),Math.round(i.paid),Math.round(i.pend),i.by.filter(x=>x.amt>0.5).map(x=>(x.date?fmtD(x.date):'Opening')+' – '+Math.round(x.amt)).join('; '),i.days==null?'':i.days,pLab[i.st]]),[],['Total','',Math.round(payTot.bill),Math.round(payTot.paid),Math.round(payTot.pend)]);
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(pay),'Payment status');
  XLSX.writeFile(wb,'SELMEX-RECO-'+(m.party||'party').replace(/\W+/g,'_')+'.xlsx')};
+$('xlall').onclick=()=>{
+ const wb=XLSX.utils.book_new(),used={Overview:1},ov=[['Party','Type','SELMEX balance','Party balance','Difference','Unmatched entries','Status']];
+ results.forEach(r=>{if(r.missing){ov.push([r.name,'','','','','',r.missing]);return}
+  const S=stats(r);ov.push([r.name,r.type,Math.round(S.sb),Math.round(S.pb),Math.round(S.sb-S.pb),S.unm,Math.abs(S.diff)<0.5?'Agree':'Difference'])});
+ XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(ov),'Overview');
+ results.filter(r=>!r.missing).forEach(r=>{
+  const n=(r.name.replace(/[\\\/?*\[\]:]/g,' ').trim().slice(0,26)||'Party');let u=n,c=2;while(used[u])u=n+' '+c++;used[u]=1;
+  const det=[['Voucher','SELMEX date','Party date','SELMEX amount','Party amount','Difference','Status','Reason']].concat(r.rows.map(x=>[x.vch,fmtD(x.sd),fmtD(x.pd),x.sa,x.pa,x.sa!=null&&x.pa!=null?x.sa-x.pa:'',lab[x.st],x.why]));
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(det),u)});
+ XLSX.writeFile(wb,'SELMEX-RECO-all-parties.xlsx')};
 </script>
 </body>
 </html>
