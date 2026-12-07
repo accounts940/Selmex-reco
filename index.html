@@ -60,6 +60,7 @@ th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;white
 th{color:var(--mute);font-weight:600}
 td.n,th.n{text-align:right}
 .st{padding:2px 9px;border-radius:10px;font-size:12px;font-weight:600}
+.s-vno{background:var(--warnbg);color:var(--warn)}.s-round,.s-cut{background:var(--bg);color:var(--mute);border:1px solid var(--line)}
 .s-match{background:var(--okbg);color:var(--ok)}.s-amt,.s-miss{background:var(--badbg);color:var(--red)}.s-date{background:var(--warnbg);color:var(--warn)}
 .note{font-size:13px;color:var(--mute)}
 .fi{border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:8px;font-size:13px;text-align:left}
@@ -71,11 +72,11 @@ td.n,th.n{text-align:right}
 </style>
 </head>
 <body>
-<header><h1>SELMEX RECO – Smart Ledger Reconciliation</h1><p>SELMEX INDUSTRIES PVT. LTD. · page version 6</p></header>
+<header><h1>SELMEX RECO – Smart Ledger Reconciliation</h1><p>SELMEX INDUSTRIES PVT. LTD. · page version 8</p></header>
 <main>
 <section class="card">
  <h2>1. Settings</h2>
- <div class="row"><div><label for="atype">Default account type (used only when it cannot be detected from the entries)</label><select id="atype"><option value="customer">Customer</option><option value="supplier">Supplier</option></select></div></div>
+ <div class="row"><div><label for="atype">Default account type (used only when it cannot be detected from the entries)</label><select id="atype"><option value="customer">Customer</option><option value="supplier">Supplier</option></select></div><div><label for="tol">Date tolerance for “Date mismatch” (days)</label><select id="tol"><option>0</option><option>1</option><option selected>3</option><option>7</option></select></div></div>
 </section>
 <section class="card">
  <h2>2. Upload ledgers: many files, any mix of Excel, CSV, PDF or photo</h2>
@@ -102,8 +103,10 @@ td.n,th.n{text-align:right}
  <div class="head" style="margin-top:6px"><div><h2 id="ptitle" style="margin:0">Payment status</h2><div class="note" id="pnote"></div></div></div>
  <div class="stats" id="pstats"></div>
  <div class="chips" id="pchips"></div>
- <div class="tw" style="margin-bottom:18px"><table><thead><tr><th>Invoice</th><th>Invoice date</th><th class="n">Amount</th><th class="n">Paid</th><th class="n">Pending</th><th>Payment date(s)</th><th>Days</th><th>Status</th></tr></thead><tbody id="ptb"></tbody></table></div>
- <div class="head" style="margin:0 0 10px"><button class="alt" id="aibtn">AI summary</button></div>
+ <div class="tw" style="margin-bottom:18px"><table><thead><tr><th>Invoice</th><th>Invoice date</th><th class="n">Amount</th><th class="n">Paid</th><th class="n">Pending</th><th>Payment date(s)</th><th>Days</th><th>Status (SELMEX books)</th><th>Party books say</th></tr></thead><tbody id="ptb"></tbody></table></div>
+ <div class="head" style="margin-top:6px"><div><h2 style="margin:0">Date-wise report</h2><div class="note">Bills and payments to check with the party, in date order.</div></div><div><button class="alt" id="dwxl">Download date-wise report (Excel)</button> <button class="alt" id="dwcp">Copy message for party</button></div></div>
+ <div id="dw" style="margin-bottom:18px"></div>
+ <div class="head" style="margin:0 0 10px"><button class="alt" id="aibtn">AI summary</button> <input id="aipin" type="password" placeholder="AI access code" autocomplete="new-password" style="width:170px;margin-left:8px"></div>
  <div class="diff" id="aisum" style="display:none;border-left-color:var(--navy);white-space:pre-wrap"></div>
  <div class="head"><h2 style="margin:0">Transaction comparison</h2><button class="alt" id="xl">Download Excel</button></div>
  <div class="chips" id="chips"></div>
@@ -116,7 +119,7 @@ const C=window.CFG||{};
 const AI=/^https:\/\//.test(C.url||'')&&C.key&&!/PASTE/.test(C.key)?{url:C.url.replace(/\/$/,'')+'/functions/v1/reco-ai',anon:C.key}:{url:'',anon:''}; // taken from config.js
 async function aiCall(body){
  if(!AI.url)throw new Error('AI is not connected yet. Add your Supabase URL and anon key in config.js and deploy the reco-ai Edge Function.');
- const r=await fetch(AI.url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+AI.anon,'apikey':AI.anon},body:JSON.stringify(body)});
+ const r=await fetch(AI.url,{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+AI.anon,'apikey':AI.anon},body:JSON.stringify({...body,pin:body.pin||(()=>{try{return sessionStorage.getItem('recoPin')||''}catch(e){return ''}})()})});
  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'AI request failed ('+r.status+')');return j}
 async function aiExtract(file){
  const b64=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=()=>rej(new Error('Could not read the file'));r.readAsDataURL(file)});
@@ -197,14 +200,23 @@ function guessType(r){let c=0,s=0;const has=(es,re)=>es.some(e=>e.P.rows.some(x=
  if(has(r.ea,/purchase/i)||has(r.eb,/sale/i))s=1;
  return c&&!s?'customer':s&&!c?'supplier':null}
 const sumOb=(es,own)=>es.reduce((t,e)=>t+(e.P.meta.ob!=null?own*e.P.meta.ob:0),0);
-function calcRes(r,type){const sgn=type==='customer'?1:-1;r.type=type;
- r.rows=reconcile(r.A,r.B,type,3);r.ob1=sumOb(r.ea,sgn);r.ob2=sumOb(r.eb,-sgn);return r}
+function TOL(){try{const e=document.getElementById('tol');return e?+e.value:3}catch(x){return 3}}
+function calcRes(r,type){const sgn=type==='customer'?1:-1;r.type=type;const cut=r.cut;
+ const A=cut?r.A.filter(x=>x.date<=cut):r.A,B=cut?r.B.filter(x=>x.date<=cut):r.B;
+ r.rows=reconcile(A,B,type,TOL());
+ if(cut){
+  r.A.filter(x=>x.date>cut).forEach(x=>r.rows.push({narr:x.narr||'',vch:x.vch||'—',sd:x.date,pd:null,sa:sgn*(x.db-x.cr),pa:null,st:'cut',why:'After '+fmtD(cut)+', the last date of the other ledger'}));
+  r.B.filter(x=>x.date>cut).forEach(x=>r.rows.push({narr:x.narr||'',vch:x.vch||'—',sd:null,pd:x.date,sa:null,pa:sgn*(x.cr-x.db),st:'cut',why:'After '+fmtD(cut)+', the last date of the other ledger'}))}
+ r.ob1=sumOb(r.ea,sgn);r.ob2=sumOb(r.eb,-sgn);return r}
 function stats(r){
- const c={match:0,amt:0,date:0,mp:0,ms:0,mpA:0,msA:0};
- r.rows.forEach(x=>{if(x.st==='match')c.match++;else if(x.st==='amt')c.amt++;else if(x.st==='date')c.date++;
+ const c={match:0,vno:0,amt:0,date:0,mp:0,ms:0,mpA:0,msA:0,rd:0,rdA:0,cutS:0,cutSA:0,cutP:0,cutPA:0};
+ r.rows.forEach(x=>{
+  if(x.st==='match')c.match++;else if(x.st==='vno')c.vno++;else if(x.st==='amt')c.amt++;else if(x.st==='date')c.date++;
+  else if(x.st==='round'){c.rd++;c.rdA+=x.sa!=null?x.sa:-x.pa}
+  else if(x.st==='cut'){if(x.sa!=null){c.cutS++;c.cutSA+=x.sa}else{c.cutP++;c.cutPA+=x.pa}}
   else if(x.sa!=null){c.mp++;c.mpA+=x.sa}else{c.ms++;c.msA+=x.pa}});
  const amtD=r.rows.filter(x=>x.st==='amt').reduce((t,x)=>t+(x.sa-x.pa),0);
- const sb=r.ob1+r.rows.reduce((t,x)=>t+(x.sa||0),0),pb=r.ob2+r.rows.reduce((t,x)=>t+(x.pa||0),0);
+ const sb=r.ob1+r.rows.reduce((t,x)=>t+(x.st==='cut'?0:(x.sa||0)),0),pb=r.ob2+r.rows.reduce((t,x)=>t+(x.st==='cut'?0:(x.pa||0)),0);
  return {c,amtD,sb,pb,diff:sb-pb,obD:r.ob1-r.ob2,unm:c.amt+c.mp+c.ms}}
 function drawOverview(){
  $('overview').style.display='block';
@@ -225,7 +237,9 @@ function runAll(){
  const dflt=$('atype').value;
  results=g.map(x=>{
   if(!x.ea.length||!x.eb.length)return {name:x.name,missing:x.ea.length?'Party ledger missing. Add it to reconcile this party.':'SELMEX ledger missing. Add it to reconcile this party.'};
-  const r={name:x.name,ea:x.ea,eb:x.eb,A:x.ea.flatMap(e=>e.P.rows),B:x.eb.flatMap(e=>e.P.rows)};
+  const endOf=es=>es.every(e=>e.P.meta.pto)?es.reduce((m,e)=>(!m||e.P.meta.pto>m)?e.P.meta.pto:m,null):null;
+  const ea=endOf(x.ea),eb=endOf(x.eb);
+  const r={name:x.name,ea:x.ea,eb:x.eb,A:x.ea.flatMap(e=>e.P.rows),B:x.eb.flatMap(e=>e.P.rows),cut:ea&&eb&&ea.getTime()!==eb.getTime()?(ea<eb?ea:eb):null};
   r.auto=guessType(r);return calcRes(r,r.auto||dflt)});
  curI=-1;drawOverview();
  const first=results.findIndex(r=>!r.missing);
@@ -248,7 +262,8 @@ const key=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 
 const AMT=/^\(?-?[\d,]+\.\d{1,2}\)?(\s*(dr|cr))?$/i,DT=/^\d{1,2}[-\/][A-Za-z]{3}[-\/]\d{2,4}$|^\d{1,2}[-\/.]\d{1,2}[-\/.]\d{2,4}$/;
 function parsePdfPages(pages){
- const rows=[],meta={name:'',owner:'',account:'',ob:null,cb:null};let H=null,rn=0;
+ const rows=[],meta={name:'',owner:'',account:'',ob:null,cb:null,warn:[]};let H=null,rn=0,lastDate=null;
+ const PER=/(\d{1,2}-[A-Za-z]{3}-\d{2,4})\s+to\s+(\d{1,2}-[A-Za-z]{3}-\d{2,4})/i;
  pages.forEach((items,pi)=>{
   const ls=[];items.slice().sort((a,b)=>a.y-b.y||a.x-b.x).forEach(it=>{const l=ls.find(l=>Math.abs(l.y-it.y)<=3);l?l.it.push(it):ls.push({y:it.y,it:[it]})});
   ls.forEach(l=>l.it.sort((a,b)=>a.x-b.x));ls.sort((a,b)=>a.y-b.y);
@@ -256,9 +271,10 @@ function parsePdfPages(pages){
   if(pi===0&&ls.length){
    const k=ls.findIndex(l=>/ledger account/i.test(txt(l)));
    if(k>0)meta.account=txt(ls[k-1]);meta.name=meta.account;
-   const block=ls.slice(0,k>1?k-1:5).map(txt),junk=/@|www\.|https?:|gstin|\bpan\b|^(tel|ph|phone|mob|email|e-mail)\b|^[+\d][\d\s\-()+]{6,}$/i;
+   const block=ls.slice(0,k>1?k-1:5).map(txt),junk=/@|www\.|https?:|gstin|\bpan\b|^(tel|ph|phone|mob|email|e-mail|contact|cin|warehouse)\b|^[+\d][\d\s\-()+]{6,}$/i;
    meta.owner=block.find(x=>x&&!junk.test(x.trim()))||block[0]||'';
-   meta.isSelmex=/selmex/i.test(block.join(' '))}
+   meta.isSelmex=/selmex/i.test(block.join(' '));
+   for(const l of ls){const m=txt(l).match(PER);if(m){meta.pfrom=toDate(m[1]);meta.pto=toDate(m[2]);break}}}
   for(const l of ls){
    const f=s=>l.it.find(i=>i.s.toLowerCase()===s),d=f('debit'),c=f('credit');
    if(d&&c){const b=f('balance'),par=f('particulars');const vs=l.it.filter(i=>/^vch/i.test(i.s));
@@ -266,24 +282,32 @@ function parsePdfPages(pages){
     const nn=no&&l.it.find(i=>/^no\.?$/i.test(i.s)&&i.x>=no.x);
     H={d:d.x1,c:c.x1,b:b?b.x1:null,p:par?par.x:0,t:typ?typ.x:0,v:no?(nn?nn.x1:no.x1):d.x-60};continue}
    if(!H)continue;
-   const di=l.it.find(i=>DT.test(i.s));
-   const text=txt(l).toLowerCase(),isOb=/opening\s*balance/.test(text),isCb=/closing\s*balance/.test(text);
-   if(!di&&!isOb&&!isCb)continue;
+   const text=txt(l).toLowerCase();
+   if(/carried over|brought forward|continued\s*\.\.\./.test(text))continue;
+   // the date lives in the date column only (not inside "DATED 28.04.2025" in the voucher text)
+   const di=l.it.find(i=>DT.test(i.s)&&(!H.p||i.x<H.p-4));
    let db=0,cr=0;
    l.it.filter(i=>i!==di&&AMT.test(i.s)).forEach(a=>{
     const dist=[['d',Math.abs(a.x1-H.d)],['c',Math.abs(a.x1-H.c)],['b',H.b==null?1e9:Math.abs(a.x1-H.b)]].sort((x,y)=>x[1]-y[1])[0][0];
     const v=toNum(a.s);if(dist==='d')db+=v;else if(dist==='c')cr+=v});
-   if(isOb){meta.ob=db-cr;continue}
-   if(isCb){meta.cb=db-cr;continue}
-   if(!di)continue;
+   const isOb=/opening\s*balance/.test(text),isCb=/closing\s*balance/.test(text);
+   if(isOb){if(!rows.length)meta.ob=db-cr;else meta.warn.push('Opening balance row in the middle of the ledger was ignored (carry-forward of the previous year)');continue}
+   if(isCb){meta.cb=-(db-cr);continue} // Tally prints the closing balance on the smaller side as a balancing figure
+   if(di)lastDate=toDate(di.s);
    const other=l.it.filter(i=>i!==di&&!AMT.test(i.s));
-   const date=toDate(di.s);if(!date||(db===0&&cr===0))continue;
-   rows.push({date,vch:other.filter(i=>Math.abs(i.x1-H.v)<=15).map(i=>i.s).join(' '),
-    narr:other.filter(i=>i.x>=H.p-14&&i.x<H.t-3).map(i=>i.s).join(' '),db,cr,row:++rn})}});
+   // a line without a date belongs to the same day as the line above (Tally prints each date once)
+   if(!di&&!other.length)continue;
+   const date=di?toDate(di.s):lastDate;if(!date||(db===0&&cr===0))continue;
+   const reg=other.filter(i=>i.x>=H.t-3&&i.x1<=H.v+15),k=reg.findIndex(i=>/\d/.test(i.s));
+   rows.push({date,vch:k>=0?reg.slice(k).map(i=>i.s).join(' '):'',
+    narr:other.filter(i=>i.x>=H.p-14&&i.x<H.t-3).map(i=>i.s).join(' '),db,cr,row:++rn,dateless:!di})}});
  if(rows.length){const ds=rows.map(x=>x.date).sort((x,y)=>x-y);meta.from=ds[0];meta.to=ds[ds.length-1]}
  return {rows,meta}}
 function splitTok(it){const s=it.str,w=it.x1-it.x,out=[],re=/\S+/g;let m;
- while((m=re.exec(s)))out.push({s:m[0],x:it.x+w*m.index/s.length,x1:it.x+w*(m.index+m[0].length)/s.length,y:it.y});return out}
+ while((m=re.exec(s))){let parts=[m[0]];
+  if(m[0].length>5&&/^(?:credit|debit|no\.?|vch|type)+$/i.test(m[0])){const p=m[0].match(/credit|debit|no\.?|vch|type/gi);if(p&&p.length>1)parts=p}
+  let off=m.index;for(const p of parts){out.push({s:p,x:it.x+w*off/s.length,x1:it.x+w*(off+p.length)/s.length,y:it.y});off+=p.length}}
+ return out}
 async function readPdf(file){
  if(!window.pdfjsLib)throw new Error('PDF reader did not load. Check your internet connection and reload.');
  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -321,7 +345,10 @@ function parse(a){
  for(let i=h+1;i<a.length;i++){const r=a[i];
   const text=(String(r[c.n]||'')+' '+String(r[c.v]||'')+' '+String(r[c.d]||'')).toLowerCase();
   const isOb=/opening\s*balance/.test(text),isCb=/closing\s*balance/.test(text);
-  if(isOb||isCb){const v=toNum(r[c.db])-toNum(r[c.cr]);if(isOb)meta.ob=v;else meta.cb=v;continue}
+  if(isOb||isCb){const v=toNum(r[c.db])-toNum(r[c.cr]);
+   if(isOb){if(!out.length)meta.ob=v}
+   else meta.cb=/(\bby\b|\bto\b|\bdr\b|\bcr\b)\s+closing\s*balance/.test(text)?-v:v;
+   continue}
   if(/^\s*total|grand total/.test(text)||/^\s*(total|closing|opening)/.test(String(r[c.d]).toLowerCase()))continue;
   const d=toDate(r[c.d]),db=toNum(r[c.db]),cr=toNum(r[c.cr]);
   if(!d||(db===0&&cr===0))continue;
@@ -344,15 +371,11 @@ function dateCheck(r){
  return '<span style="color:var(--warn);font-weight:600">✗ '+a+' day'+(a>1?'s':'')+' apart</span><div class="note" style="font-size:12px">'+(n<0?'SELMEX earlier':'Party earlier')+'</div>'}
 // ---- invoice-wise payment status (from SELMEX books, payments applied oldest invoice first)
 let payRows=[],payTot={bill:0,paid:0,pend:0,adv:0},pf='all';
-function buildPay(){
- const ob=cur.ob1||0;
- const ent=rows.filter(r=>r.sa!=null).map(r=>({vch:r.vch,date:r.sd,amt:r.sa}))
-  .sort((a,b)=>(a.date-b.date)||0);
+function fifo(list,ob){
  const inv=[],pays=[];
  if(ob>0.5)inv.push({vch:'Opening balance',date:null,amt:ob,paid:0,by:[]});
  let adv=ob<-0.5?-ob:0;
- ent.forEach(e=>{if(e.amt>0)inv.push({vch:e.vch,date:e.date,amt:e.amt,paid:0,by:[]});else if(e.amt<0)pays.push({vch:e.vch,date:e.date,amt:-e.amt})});
- // opening advance is used first
+ list.forEach(e=>{if(e.amt>=1)inv.push({vch:e.vch,date:e.date,amt:e.amt,paid:0,by:[],row:e.row});else if(e.amt<=-1)pays.push({vch:e.vch,date:e.date,amt:-e.amt})});
  for(const i of inv){if(adv<=0.5)break;const u=Math.min(adv,i.amt-i.paid);i.paid+=u;adv-=u;i.by.push({date:null,amt:u,vch:'opening advance'})}
  for(const pay of pays){let left=pay.amt;
   for(const i of inv){if(left<=0.5)break;const need=i.amt-i.paid;if(need<=0.5)continue;
@@ -363,8 +386,26 @@ function buildPay(){
   i.st=i.pend<0.5?'paid':i.paid>0.5?'part':'unpaid';
   const last=i.by.filter(b=>b.date).map(b=>b.date).sort((a,b)=>b-a)[0];
   i.days=i.date?(i.st==='paid'?(last?Math.round((last-i.date)/864e5):0):Math.max(0,Math.round((today-i.date)/864e5))):null});
- payRows=inv;
- payTot={bill:inv.reduce((t,i)=>t+i.amt,0),paid:inv.reduce((t,i)=>t+i.paid,0),pend:inv.reduce((t,i)=>t+i.pend,0),adv:adv>0.5?adv:0}}
+ return {inv,adv:adv>0.5?adv:0}}
+function buildPay(){
+ const real=rows.filter(r=>r.st!=='cut');
+ const mine=rows.filter(r=>r.sa!=null).map(r=>({vch:r.vch,date:r.sd,amt:r.sa,row:r})).sort((a,b)=>a.date-b.date);
+ const theirs=real.filter(r=>r.pa!=null).map(r=>({vch:r.vch,date:r.pd,amt:r.pa,row:r})).sort((a,b)=>a.date-b.date);
+ const F=fifo(mine,cur.ob1||0),G=fifo(theirs,cur.ob2||0);
+ const byRow=new Map();G.inv.forEach(i=>{if(i.row)byRow.set(i.row,i)});
+ F.inv.forEach(i=>{
+  if(!i.row){i.says='—';return}
+  const r=i.row;
+  if(r.st==='cut'){i.says='After cut-off (not compared)';i.sayCls='s-date';return}
+  if(r.pa==null){i.says='Not entered by party';i.sayCls='s-amt';return}
+  const q=byRow.get(r);
+  if(!q){i.says='Credit / adjustment in party books';i.sayCls='s-date';return}
+  i.says=q.pend<0.5?'Paid':q.paid>0.5?'Part paid, pending '+inr(q.pend):'Pending '+inr(q.pend);
+  i.sayCls=q.pend<0.5?'s-match':'s-date';
+  i.sayPend=q.pend});
+ cur.cutInv=rows.filter(r=>r.st==='cut'&&r.sa!=null&&r.sa>=1);
+ payRows=F.inv;
+ payTot={bill:F.inv.reduce((t,i)=>t+i.amt,0),paid:F.inv.reduce((t,i)=>t+i.paid,0),pend:F.inv.reduce((t,i)=>t+i.pend,0),adv:F.adv}}
 const pLab={paid:'Paid',part:'Part paid',unpaid:'Unpaid'},pCls={paid:'s-match',part:'s-date',unpaid:'s-amt'};
 function payDates(i){
  const b=i.by.filter(x=>x.amt>0.5);if(!b.length)return '<span class="note">No payment yet</span>';
@@ -378,15 +419,17 @@ function drawPay(){
  const cnt=k=>payRows.filter(i=>k==='all'||i.st===k).length;
  $('pchips').innerHTML=[['all','All'],['unpaid','Unpaid'],['part','Part paid'],['paid','Paid']].map(x=>`<button class="chip${pf===x[0]?' on':''}" data-p="${x[0]}">${x[1]} (${cnt(x[0])})</button>`).join('');
  $('pchips').querySelectorAll('button').forEach(b=>b.onclick=()=>{pf=b.dataset.p;drawPay()});
- $('ptb').innerHTML=payRows.filter(i=>pf==='all'||i.st===pf).map(i=>`<tr><td>${esc(i.vch)}</td><td>${fmtD(i.date)}</td><td class="n">${Math.round(i.amt).toLocaleString('en-IN')}</td><td class="n">${i.paid>0.5?Math.round(i.paid).toLocaleString('en-IN'):'—'}</td><td class="n"><b>${i.pend>0.5?Math.round(i.pend).toLocaleString('en-IN'):'—'}</b></td><td>${payDates(i)}</td><td>${i.days==null?'—':i.days+(i.st==='paid'?' to pay':' pending')}</td><td><span class="st ${pCls[i.st]}">${pLab[i.st]}</span></td></tr>`).join('')||'<tr><td colspan="8">Nothing in this filter.</td></tr>'}
+ $('ptb').innerHTML=payRows.filter(i=>pf==='all'||i.st===pf).map(i=>`<tr><td>${esc(i.vch)}</td><td>${fmtD(i.date)}</td><td class="n">${Math.round(i.amt).toLocaleString('en-IN')}</td><td class="n">${i.paid>0.5?Math.round(i.paid).toLocaleString('en-IN'):'—'}</td><td class="n"><b>${i.pend>0.5?Math.round(i.pend).toLocaleString('en-IN'):'—'}</b></td><td>${payDates(i)}</td><td>${i.days==null?'—':i.days+(i.st==='paid'?' to pay':' pending')}</td><td><span class="st ${pCls[i.st]}">${pLab[i.st]}</span></td><td>${i.says?`<span class="st ${i.sayCls}">${esc(i.says)}</span>`:'—'}</td></tr>`).join('')||'<tr><td colspan="9">Nothing in this filter.</td></tr>'}
+const vkey=s=>{const t=String(s||'').toUpperCase(),m=t.match(/[A-Z][A-Z0-9]*\/\d{2}-\d{2}\/+\d+/);return (m?m[0]:t).replace(/[^A-Z0-9]/g,'')};
 function reconcile(s,p,type,tol){
  // amount owed on each side, positive = increases the balance
  const sgn=type==='customer'?1:-1;
- s=s.map((t,i)=>({...t,i,amt:sgn*(t.db-t.cr),used:false,k:key(t.vch)}));
- p=p.map((t,i)=>({...t,i,amt:sgn*(t.cr-t.db),used:false,k:key(t.vch)}));
+ s=s.map((t,i)=>({...t,i,amt:sgn*(t.db-t.cr),used:false,k:vkey(t.vch)}));
+ p=p.map((t,i)=>({...t,i,amt:sgn*(t.cr-t.db),used:false,k:vkey(t.vch)}));
  const out=[],eq=(a,b)=>Math.abs(a-b)<0.5,dd=(a,b)=>Math.round(Math.abs(a-b)/864e5);
- const push=(a,b,st,why)=>{a&&(a.used=true);b&&(b.used=true);out.push({vch:(a&&a.vch)||(b&&b.vch)||'—',sd:a&&a.date,pd:b&&b.date,sa:a?a.amt:null,pa:b?b.amt:null,st,why})};
- // 1 voucher number
+ const push=(a,b,st,why)=>{a&&(a.used=true);b&&(b.used=true);out.push({narr:(a&&a.narr)||(b&&b.narr)||'',vch:(a&&a.vch)||(b&&b.vch)||'—',sd:a&&a.date,pd:b&&b.date,sa:a?a.amt:null,pa:b?b.amt:null,st,why})};
+ const stOf=(a,b,d)=>d>tol?'date':(a.k&&b.k&&a.k!==b.k?'vno':'match');
+ // 1 voucher number (invoice id found inside the text, so "TI-SIPLD/25-26/225 DATED 28.04.2025" = "SIPLD/25-26/225")
  for(const a of s){if(!a.k)continue;
   let cand=p.filter(b=>!b.used&&b.k===a.k);if(!cand.length)continue;
   let b=cand.find(x=>eq(x.amt,a.amt))||cand[0];
@@ -399,9 +442,17 @@ function reconcile(s,p,type,tol){
  for(const [a,b,d] of pairs){if(a.used||b.used)continue;
   const amb=pairs.filter(q=>!q[0].used&&!q[1].used&&q[2]===d&&(q[0]===a)!==(q[1]===b)&&(q[0]===a||q[1]===b)).length;
   if(amb){continue}
-  push(a,b,d>tol?'date':'match','Amount and date (voucher no. differs)')}
- s.filter(x=>!x.used).forEach(a=>push(a,null,'miss','Not in party books'));
- p.filter(x=>!x.used).forEach(b=>push(null,b,'miss','Not in SELMEX books'));
+  push(a,b,stOf(a,b,d),'Amount and date'+(a.k&&b.k&&a.k!==b.k?' (voucher no. differs: '+a.vch+' / '+b.vch+')':' (voucher no. missing or different)'))}
+ // 3 same amount, unique on both sides, up to 90 days apart (payments are often booked weeks later)
+ for(const a of s.filter(x=>!x.used)){
+  if(Math.abs(a.amt)<1)continue;
+  const near=(x,y)=>eq(x.amt,y.amt)&&dd(x.date,y.date)<=90;
+  const c=p.filter(b=>!b.used&&near(a,b));if(c.length!==1)continue;
+  const b=c[0];if(s.filter(x=>!x.used&&near(x,b)).length!==1)continue;
+  const d=dd(a.date,b.date);
+  push(a,b,stOf(a,b,d),'Same amount (only one such entry on each side), dates '+d+' day'+(d===1?'':'s')+' apart')}
+ s.filter(x=>!x.used).forEach(a=>push(a,null,Math.abs(a.amt)<1?'round':'miss',Math.abs(a.amt)<1?'Rounding entry (under ₹1)':'Not in party books'));
+ p.filter(x=>!x.used).forEach(b=>push(null,b,Math.abs(b.amt)<1?'round':'miss',Math.abs(b.amt)<1?'Rounding entry (under ₹1)':'Not in SELMEX books'));
  return out}
 
 function show(party,type,per,noScroll){
@@ -412,20 +463,24 @@ function show(party,type,per,noScroll){
  $('rsub').textContent=(type==='customer'?'Customer':'Supplier')+' reconciliation · '+per;
  $('rbadge').textContent=Math.abs(diff)<0.5?'Balances agree':'Difference found';
  $('rbadge').className='badge '+(Math.abs(diff)<0.5?'b-ok':'b-bad');
- $('stats').innerHTML=[['Matched',c.match+c.date,'var(--ok)'],['Unmatched / mismatched',unm,'var(--red)'],['SELMEX balance',inr(sb),''],['Party balance',inr(pb),'']].map(x=>`<div class="stat"><span>${x[0]}</span><strong style="color:${x[2]}">${x[1]}</strong></div>`).join('');
+ $('stats').innerHTML=[['Matched',c.match+c.date+c.vno,'var(--ok)'],['Unmatched / mismatched',unm,'var(--red)'],['SELMEX balance'+(cur.cut?' (to '+fmtD(cur.cut)+')':''),inr(sb),''],['Party balance'+(cur.cut?' (to '+fmtD(cur.cut)+')':''),inr(pb),'']].map(x=>`<div class="stat"><span>${x[0]}</span><strong style="color:${x[2]}">${x[1]}</strong></div>`).join('');
  const side=diff>0?'SELMEX balance is higher than party balance':diff<0?'Party balance is higher than SELMEX balance':'Both balances agree';
  const li=[];
  if(Math.abs(obD)>=0.5)li.push(`Opening balance difference: ${inr(obD)}`);
  if(c.mp)li.push(`${c.mp} entr${c.mp>1?'ies':'y'} missing in party books: ${inr(c.mpA)}`);
  if(c.ms)li.push(`${c.ms} entr${c.ms>1?'ies':'y'} missing in SELMEX books: ${inr(-c.msA)}`);
  if(c.amt)li.push(`${c.amt} amount mismatch${c.amt>1?'es':''}: ${inr(amtD)}`);
+ {const res=diff-obD-c.mpA+c.msA-amtD-c.rdA;if(Math.abs(res)>=0.005)li.push(`Small paise differences on matched entries (each under ₹0.50): ${inr(res)} (₹${res.toFixed(2)})`)}
+ if(c.rd)li.push(`${c.rd} rounding entr${c.rd>1?'ies':'y'} (each under ₹1): ${inr(c.rdA)}`);
+ if(cur.cut&&(c.cutS||c.cutP))li.push(`Compared up to ${fmtD(cur.cut)}, where the shorter ledger ends. Not included: ${c.cutS?c.cutS+' SELMEX entr'+(c.cutS>1?'ies':'y')+' ('+inr(c.cutSA)+')':''}${c.cutS&&c.cutP?' and ':''}${c.cutP?c.cutP+' party entr'+(c.cutP>1?'ies':'y')+' ('+inr(c.cutPA)+')':''} dated after that.`);
+ (cur.ea.concat(cur.eb)).forEach(e=>(e.P.meta.warn||[]).forEach(w=>{if(!li.includes(w))li.push(w)}));
  $('diff').className='diff'+(Math.abs(diff)<0.5?' zero':'');
  $('diff').innerHTML=`<span>Net reconciliation difference (pending)</span><strong>${inr(Math.abs(diff))}</strong><div class="expl">${side}.${li.length?'<ul>'+li.map(x=>'<li>'+x+'</li>').join('')+'</ul>':''}</div>`;
- const chips=[['all','All'],['match','Matched'],['amt','Amount mismatch'],['miss','Missing entries'],['date','Date mismatch']];
+ const chips=[['all','All'],['match','Matched'],['amt','Amount mismatch'],['miss','Missing entries'],['date','Date mismatch'],['vno','Voucher no. differs'],['round','Rounding'],['cut','After cut-off']];
  $('chips').innerHTML=chips.map(x=>`<button class="chip${filter===x[0]?' on':''}" data-f="${x[0]}">${x[1]}</button>`).join('');
  $('chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;draw()});
- buildPay();pf='all';drawPay();draw();$('result').style.display='block';if(!noScroll)$('result').scrollIntoView({behavior:'smooth'})}
-const lab={match:'Match',amt:'Amount',date:'Date',miss:'Missing'};
+ buildPay();pf='all';drawPay();drawDW();draw();$('result').style.display='block';if(!noScroll)$('result').scrollIntoView({behavior:'smooth'})}
+const lab={match:'Match',amt:'Amount',date:'Date',miss:'Missing',vno:'Voucher no.',round:'Rounding',cut:'After cut-off'};
 function draw(){
  document.querySelectorAll('#chips .chip').forEach(b=>b.classList.toggle('on',b.dataset.f===filter));
  $('tb').innerHTML=rows.filter(r=>filter==='all'||r.st===filter).map(r=>{const d=r.sa!=null&&r.pa!=null?r.sa-r.pa:null;
@@ -439,17 +494,77 @@ $('demo').onclick=()=>{
  side[2]=[mk('ABC Traders',[{date:D(11,2),vch:'INV-101',narr:'Purchase',db:0,cr:25000},{date:D(11,5),vch:'INV-102',narr:'Purchase',db:0,cr:38000},{date:D(11,10),vch:'INV-104',narr:'Purchase',db:0,cr:12000},{date:D(11,16),vch:'INV-105',narr:'Purchase',db:0,cr:30000},{date:D(11,20),vch:'RCPT-9',narr:'Receipt',db:50000,cr:0}]),
   mk('XYZ Supplies',[{date:D(10,3),vch:'P-77',narr:'Sale',db:48000,cr:0},{date:D(10,20),vch:'PAY-5',narr:'Receipt',db:0,cr:20000}])];
  renderSides();runAll()};
+try{const sp=sessionStorage.getItem('recoPin');if(sp&&$('aipin'))$('aipin').value=sp}catch(x){}
 
+
+const SAL=x=>x.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+function kind(amt,vch,narr,type){const t=(vch||'')+' '+(narr||'');
+ if(amt>0)return /\bDN\b|debit note/i.test(t)?'Debit note':(type==='customer'?'Invoice':'Purchase bill');
+ return /\/CN\/|\bCN\b|credit note/i.test(t)?'Credit note':(type==='customer'?'Receipt':'Payment')}
+function dwData(){
+ const type=cur.type,ob=rows.filter(r=>r.st==='miss'||r.st==='amt'||r.st==='round'||r.st==='cut'||r.st==='date'||r.st==='vno'||r.st==='match');
+ const byD=(a,b)=>((a.sd||a.pd)-(b.sd||b.pd));
+ const nP=rows.filter(r=>r.st==='miss'&&r.sa!=null).sort(byD).map(r=>({date:r.sd,vch:r.vch,kind:kind(r.sa,r.vch,r.narr,type),amt:r.sa,narr:r.narr}));
+ const nS=rows.filter(r=>r.st==='miss'&&r.pa!=null).sort(byD).map(r=>({date:r.pd,vch:r.vch,kind:kind(r.pa,r.vch,r.narr,type),amt:r.pa,narr:r.narr}));
+ const cutR=rows.filter(r=>r.st==='cut').sort(byD).map(r=>({side:r.sa!=null?'SELMEX':'Party',date:r.sd||r.pd,vch:r.vch,kind:kind(r.sa!=null?r.sa:r.pa,r.vch,r.narr,type),amt:r.sa!=null?r.sa:r.pa}));
+ const amtR=rows.filter(r=>r.st==='amt').sort(byD).map(r=>({date:r.sd||r.pd,vch:r.vch,s:r.sa,p:r.pa,d:r.sa-r.pa}));
+ const roundR=rows.filter(r=>r.st==='round').sort(byD).map(r=>({date:r.sd||r.pd,vch:r.vch,side:r.sa!=null?'SELMEX':'Party',amt:r.sa!=null?r.sa:r.pa}));
+ const payR=rows.filter(r=>r.sa!=null&&r.pa!=null&&(r.sa<=-1)&&r.st!=='cut').sort(byD).map(r=>({vch:r.vch,kind:kind(r.sa,r.vch,r.narr,type),sd:r.sd,pd:r.pd,amt:-r.sa,days:Math.round((r.pd-r.sd)/864e5)}));
+ return {nP,nS,cutR,amtR,roundR,payR}}
+function dwTable(title,note,head,body,tot){
+ return `<h3 style="margin:14px 0 4px;font-size:15px">${title}</h3><div class="note" style="margin-bottom:6px">${note}</div>`+(body.length?`<div class="tw"><table><thead><tr>${head.map(h=>`<th${h[1]?' class="n"':''}>${h[0]}</th>`).join('')}</tr></thead><tbody>${body.join('')}</tbody></table></div>${tot?`<div class="note" style="margin-top:4px"><b>${tot}</b></div>`:''}`:'<div class="note">None ✔</div>')}
+function drawDW(){
+ const D=dwData(),cust=cur.type==='customer';
+ const tr=a=>'<tr>'+a.map(x=>`<td${x&&x.n?' class="n"':''}>${x&&x.n?x.v:esc(x)}</td>`).join('')+'</tr>';
+ const N=v=>({n:1,v:SAL(v)});
+ const sum=a=>a.reduce((t,x)=>t+x.amt,0);
+ let h='';
+ h+=dwTable('A. Entered by SELMEX, not entered by the party','Ask the party to book these.',[['Date'],['Voucher'],['Type'],['Narration'],['Amount',1]],D.nP.map(x=>tr([fmtD(x.date),x.vch,x.kind,x.narr||'',N(x.amt)])),D.nP.length?D.nP.length+' entries, total '+SAL(sum(D.nP)):'');
+ h+=dwTable('B. Entered by the party, not entered by SELMEX','SELMEX should check and book these.',[['Date'],['Voucher'],['Type'],['Narration'],['Amount',1]],D.nS.map(x=>tr([fmtD(x.date),x.vch,x.kind,x.narr||'',N(x.amt)])),D.nS.length?D.nS.length+' entries, total '+SAL(sum(D.nS)):'');
+ h+=dwTable('C. Amount differs on both sides','Same entry, different amount.',[['Date'],['Voucher'],['SELMEX',1],['Party',1],['Difference',1]],D.amtR.map(x=>tr([fmtD(x.date),x.vch,N(x.s),N(x.p),N(x.d)])),'');
+ h+=dwTable('D. After cut-off','Entries dated after '+fmtD(cur.cut)+', where the shorter ledger ends. Not compared.',[['Side'],['Date'],['Voucher'],['Type'],['Amount',1]],D.cutR.map(x=>tr([x.side,fmtD(x.date),x.vch,x.kind,N(x.amt)])),'');
+ h+=dwTable('E. '+(cust?'Receipts':'Payments')+' and credit notes: date check','Same entry booked on different dates by the two parties.',[['Voucher'],['Type'],['SELMEX date'],['Party date'],['Gap'],['Amount',1]],D.payR.filter(x=>x.days!==0).map(x=>tr([x.vch,x.kind,fmtD(x.sd),fmtD(x.pd),Math.abs(x.days)+' day(s) '+(x.days>0?'later in party books':'earlier in party books'),N(x.amt)])),D.payR.filter(x=>x.days!==0).length?'':'');
+ h+=`<div class="note" style="margin-top:4px">${D.payR.filter(x=>x.days===0).length} of ${D.payR.length} ${cust?'receipts':'payments'} / credit notes are on the same date in both books.</div>`;
+ h+=dwTable('F. Rounding entries (under ₹1)','Not counted as invoices.',[['Date'],['Voucher'],['Side'],['Amount',1]],D.roundR.map(x=>tr([fmtD(x.date),x.vch,x.side,N(x.amt)])),'');
+ $('dw').innerHTML=h}
+function xd(d){return d?{t:'n',v:d.getTime()/864e5+25569,z:'dd-mmm-yy'}:''}
+function mkSheet(aoa,widths){const ws=XLSX.utils.aoa_to_sheet(aoa.map(r=>r.map(v=>v instanceof Date?'':v)));
+ aoa.forEach((r,y)=>r.forEach((v,x)=>{if(v instanceof Date)ws[XLSX.utils.encode_cell({r:y,c:x})]=xd(v)}));
+ ws['!cols']=(widths||[]).map(w=>({wch:w}));return ws}
+$('dwxl').onclick=()=>{
+ const m=summary,D=dwData(),cust=cur.type==='customer',wb=XLSX.utils.book_new();
+ const S=[['SELMEX INDUSTRIES PVT. LTD. – Date-wise reconciliation'],['Party',m.party],['Type',cust?'Customer':'Supplier'],['Compared up to',cur.cut||'Full period'],[],
+  ['SELMEX balance',m.sb],['Party balance',m.pb],['Net difference',m.diff],[],
+  ['Entered by SELMEX, not by party',D.nP.length,D.nP.reduce((t,x)=>t+x.amt,0)],['Entered by party, not by SELMEX',D.nS.length,D.nS.reduce((t,x)=>t+x.amt,0)],['Amount differs',D.amtR.length,D.amtR.reduce((t,x)=>t+x.d,0)],['After cut-off',D.cutR.length],['Rounding entries',D.roundR.length]];
+ XLSX.utils.book_append_sheet(wb,mkSheet(S,[42,22,18]),'Summary');
+ XLSX.utils.book_append_sheet(wb,mkSheet([['Date','Voucher','Type','Narration','Amount']].concat(D.nP.map(x=>[x.date,x.vch,x.kind,x.narr||'',x.amt])),[12,22,14,50,16]),'Not entered by party');
+ XLSX.utils.book_append_sheet(wb,mkSheet([['Date','Voucher','Type','Narration','Amount']].concat(D.nS.map(x=>[x.date,x.vch,x.kind,x.narr||'',x.amt])),[12,22,14,50,16]),'Not entered by SELMEX');
+ XLSX.utils.book_append_sheet(wb,mkSheet([['Date','Voucher','SELMEX amount','Party amount','Difference']].concat(D.amtR.map(x=>[x.date,x.vch,x.s,x.p,x.d])),[12,22,16,16,16]),'Amount differs');
+ XLSX.utils.book_append_sheet(wb,mkSheet([['Side','Date','Voucher','Type','Amount']].concat(D.cutR.map(x=>[x.side,x.date,x.vch,x.kind,x.amt])),[10,12,22,14,16]),'After cut-off');
+ XLSX.utils.book_append_sheet(wb,mkSheet([['Voucher','Type','SELMEX date','Party date','Gap (days, party minus SELMEX)','Amount']].concat(D.payR.map(x=>[x.vch,x.kind,x.sd,x.pd,x.days,x.amt])),[22,14,13,13,28,16]),'Payments date check');
+ XLSX.utils.book_append_sheet(wb,mkSheet([['Invoice','Invoice date','Amount','Paid','Pending','Payment date(s)','Days','Status (SELMEX books)','Party books say']].concat(payRows.map(i=>[i.vch,i.date,i.amt,i.paid,i.pend,i.by.filter(x=>x.amt>0.5).map(x=>(x.date?fmtD(x.date):'Opening')+' – '+Math.round(x.amt)).join('; '),i.days==null?'':i.days,pLab[i.st],i.says||''])),[24,13,14,14,14,50,8,20,34]),'Invoice payment status');
+ XLSX.utils.book_append_sheet(wb,mkSheet([['Date','Voucher','Side','Amount']].concat(D.roundR.map(x=>[x.date,x.vch,x.side,x.amt])),[12,22,10,12]),'Rounding');
+ XLSX.writeFile(wb,'SELMEX-date-wise-'+(m.party||'party').replace(/\W+/g,'_')+'.xlsx')};
+$('dwcp').onclick=async()=>{
+ const m=summary,D=dwData(),L=a=>a.map(x=>'  '+fmtD(x.date)+'  '+x.vch+'  '+x.kind+'  '+SAL(x.amt)).join('\n');
+ let t='Dear Sir/Madam,\n\nPlease find our ledger reconciliation with '+m.party+'.\n\n';
+ if(D.nP.length)t+='1. Entries in our books, not found in yours (please book):\n'+L(D.nP)+'\n\n';
+ if(D.nS.length)t+='2. Entries in your books, not found in ours (please send copy / details):\n'+L(D.nS)+'\n\n';
+ if(D.amtR.length)t+='3. Amount differs:\n'+D.amtR.map(x=>'  '+fmtD(x.date)+'  '+x.vch+'  ours '+SAL(x.s)+' / yours '+SAL(x.p)).join('\n')+'\n\n';
+ t+='Net difference as per our reconciliation: '+SAL(Math.abs(m.diff))+'\n\nRegards,\nSELMEX INDUSTRIES PVT. LTD.';
+ try{await navigator.clipboard.writeText(t);$('dwcp').textContent='Copied ✔'}catch(e){prompt('Copy this message',t)}
+ setTimeout(()=>$('dwcp').textContent='Copy message for party',2000)};
 $('aibtn').onclick=async()=>{
  const box=$('aisum');box.style.display='block';box.textContent='Reading the reconciliation…';
  try{const m=summary;
   const issues=rows.filter(r=>r.st!=='match').slice(0,80).map(r=>({voucher:r.vch,selmex_date:fmtD(r.sd),party_date:fmtD(r.pd),selmex_amount:r.sa,party_amount:r.pa,status:lab[r.st],reason:r.why}));
-  const j=await aiCall({action:'summary',data:{party:m.party,type:m.type,selmex_balance:m.sb,party_balance:m.pb,difference:m.diff,opening_difference:m.obD,counts:m.c,issues}});
+  const pin=$('aipin').value.trim();try{if(pin)sessionStorage.setItem('recoPin',pin)}catch(x){}
+  const j=await aiCall({action:'summary',pin,data:{party:m.party,type:m.type,selmex_balance:m.sb,party_balance:m.pb,difference:m.diff,opening_difference:m.obD,counts:m.c,issues}});
   box.textContent=j.text}catch(e){box.textContent=e.message}};
 $('xl').onclick=()=>{
  const m=summary,c=m.c;
  const sh=[['SELMEX INDUSTRIES PVT. LTD. – Ledger Reconciliation'],['Party',m.party],['Type',m.type],['Generated',new Date().toLocaleDateString('en-GB')],[],
-  ['SELMEX balance',m.sb],['Party balance',m.pb],['Net difference (pending)',Math.abs(m.diff)],['Matched',c.match+c.date],['Amount mismatch',c.amt],['Missing in party books',c.mp],['Missing in SELMEX books',c.ms]];
+  ['SELMEX balance',m.sb],['Party balance',m.pb],['Net difference (pending)',Math.abs(m.diff)],['Matched',c.match+c.date+c.vno],['Amount mismatch',c.amt],['Missing in party books',c.mp],['Missing in SELMEX books',c.ms]];
  const det=[['Voucher','SELMEX date','Party date','Date check','SELMEX amount','Party amount','Difference','Status','Reason']].concat(rows.map(r=>[r.vch,fmtD(r.sd),fmtD(r.pd),(r.sd&&r.pd)?(Math.round((r.sd-r.pd)/864e5)===0?'Same date':Math.abs(Math.round((r.sd-r.pd)/864e5))+' day(s) apart'):'',r.sa,r.pa,r.sa!=null&&r.pa!=null?r.sa-r.pa:'',lab[r.st],r.why]));
  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(sh),'Summary');XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(det),'Comparison');
   const pay=[['Invoice','Invoice date','Amount','Paid','Pending','Payment date(s)','Days','Status']].concat(payRows.map(i=>[i.vch,fmtD(i.date),Math.round(i.amt),Math.round(i.paid),Math.round(i.pend),i.by.filter(x=>x.amt>0.5).map(x=>(x.date?fmtD(x.date):'Opening')+' – '+Math.round(x.amt)).join('; '),i.days==null?'':i.days,pLab[i.st]]),[],['Total','',Math.round(payTot.bill),Math.round(payTot.paid),Math.round(payTot.pend)]);
